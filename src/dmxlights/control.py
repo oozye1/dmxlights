@@ -1,0 +1,109 @@
+"""ControlState: the DJ's live switches. Thread-safe.
+
+The laser is never armed by anything except set_laser(True) from the laser switch.
+"""
+from __future__ import annotations
+
+import threading
+
+MODES = ("auto", "calm")
+
+
+class ControlState:
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._laser_on = False
+        self._blackout = False
+        self._mode = "auto"
+        self._strobe = False
+        self._overrides: dict[str, dict[str, int]] = {}
+        self._page_seen_at: float | None = None
+
+    # -- read-only views -----------------------------------------------------
+    @property
+    def laser_on(self) -> bool:
+        with self._lock:
+            return self._laser_on
+
+    @property
+    def blackout(self) -> bool:
+        with self._lock:
+            return self._blackout
+
+    @property
+    def mode(self) -> str:
+        with self._lock:
+            return self._mode
+
+    @property
+    def strobe_enabled(self) -> bool:
+        with self._lock:
+            return self._strobe
+
+    # -- laser ---------------------------------------------------------------
+    def set_laser(self, on: bool) -> bool:
+        with self._lock:
+            if on and self._blackout:
+                return False
+            self._laser_on = bool(on)
+            return True
+
+    def reset_laser(self) -> None:
+        with self._lock:
+            self._laser_on = False
+
+    # -- blackout ------------------------------------------------------------
+    def engage_blackout(self) -> None:
+        with self._lock:
+            self._blackout = True
+            self._laser_on = False
+
+    def release_blackout(self) -> None:
+        with self._lock:
+            self._blackout = False  # laser stays off; the DJ must arm it again
+
+    # -- look settings -------------------------------------------------------
+    def set_mode(self, mode: str) -> None:
+        if mode not in MODES:
+            raise ValueError(f"mode must be one of {MODES}")
+        with self._lock:
+            self._mode = mode
+
+    def set_strobe(self, on: bool) -> None:
+        with self._lock:
+            self._strobe = bool(on)
+
+    # -- overrides (explorer / set-up sliders) -------------------------------
+    def set_override(self, fixture: str, channel: str, value: int) -> None:
+        v = int(min(255, max(0, value)))
+        with self._lock:
+            self._overrides.setdefault(fixture, {})[channel] = v
+
+    def clear_overrides(self) -> None:
+        with self._lock:
+            self._overrides = {}
+
+    def overrides(self) -> dict[str, dict[str, int]]:
+        with self._lock:
+            return {k: dict(v) for k, v in self._overrides.items()}
+
+    # -- control page liveness -----------------------------------------------
+    def touch(self, now: float) -> None:
+        with self._lock:
+            self._page_seen_at = now
+
+    def check_page(self, now: float, timeout: float = 5.0) -> None:
+        """Switch the laser off if the page was seen before but has gone quiet."""
+        with self._lock:
+            if self._page_seen_at is not None and now - self._page_seen_at > timeout:
+                self._laser_on = False
+
+    def snapshot(self) -> dict:
+        with self._lock:
+            return {
+                "laser_on": self._laser_on,
+                "blackout": self._blackout,
+                "mode": self._mode,
+                "strobe_enabled": self._strobe,
+                "page_seen": self._page_seen_at is not None,
+            }
