@@ -1,0 +1,19 @@
+[project]
+name = "dmxlights"
+version = "0.1.0"
+description = "Sound-to-light DMX controller for Gwong moving heads and an Alien laser"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy",
+    "fastapi",
+    "uvicorn",
+    "pyaudiowpatch",
+    "ftd2xx",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "httpx"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

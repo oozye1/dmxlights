@@ -1,0 +1,2 @@
+{"id": "gwong_80w", "kind": "head",
+ "channels": ["pan", "tilt", "pan_speed", "dimmer", "strobe", "red", "green", "blue", "white", "macro"]}

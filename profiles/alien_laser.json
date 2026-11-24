@@ -1,0 +1,2 @@
+{"id": "alien_laser", "kind": "laser",
+ "channels": ["mode", "pattern", "rotation", "h_flip", "v_flip", "h_pos", "v_pos", "size", "colour", "dots_lines"]}
