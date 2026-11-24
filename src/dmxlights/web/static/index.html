@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Light Controller</title>
+<style>
+  :root { --bg:#111418; --panel:#1b2027; --line:#2c333d; --text:#e8ebef; --dim:#8b95a3; --accent:#4aa3ff; --danger:#ff4d4d; --ok:#38d17a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, Segoe UI, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 0 0 10px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  button { background:#262d37; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 14px; font:inherit; cursor:pointer; }
+  button:hover { border-color: var(--accent); }
+  button.active { background: var(--accent); color:#04111f; border-color: var(--accent); }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin: 6px 0; }
+  #laser { font-size: 20px; font-weight: 700; padding: 18px 28px; min-width: 220px; }
+  #laser.on { background: var(--danger); border-color: var(--danger); color: white; }
+  #blackout.on { background: #fff; color:#000; }
+  .warn { color:#ffcb6b; } .bad { color: var(--danger); } .good { color: var(--ok); }
+  .meter { display:flex; gap:8px; align-items:flex-end; height:44px; }
+  .meter div { width:26px; background: var(--accent); min-height:2px; border-radius:3px 3px 0 0; transition: height .1s; }
+  label { display:inline-flex; gap:6px; align-items:center; }
+  input[type=range] { width: 220px; } input[type=number] { width: 72px; background:#0e1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px; }
+  input[type=text], select { background:#0e1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 16px; }
+  .muted { color: var(--dim); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header class="row" style="justify-content:space-between">
+    <h1>Light Controller</h1>
+    <div id="status" class="muted">connecting…</div>
+  </header>
+
+  <section>
+    <h2>Live</h2>
+    <div class="row">
+      <button id="laser">Laser OFF</button>
+      <button id="blackout">Blackout</button>
+    </div>
+    <div class="row">
+      <span class="muted">Mode</span>
+      <button data-mode="auto" class="mode">Auto (music)</button>
+      <button data-mode="calm" class="mode">Calm</button>
+      <label><input type="checkbox" id="strobe"> Strobe allowed</label>
+    </div>
+    <div class="row"><span class="muted">Audio</span>
+      <div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
+      <span id="audioText" class="muted"></span></div>
+    <div id="warning" class="warn"></div>
+  </section>
+
+  <section>
+    <h2>Set-up: movement window</h2>
+    <p class="muted">Turn the beam on, move the sliders to each edge, then press its button. Heads only move inside the window; with no window they stay dark.</p>
+    <div class="row">
+      <label>Head <select id="setupHead"></select></label>
+      <button id="beam">Beam on</button>
+      <button id="clearManual">Release sliders</button>
+    </div>
+    <div class="row"><label>Pan <input type="range" id="sPan" min="0" max="255" value="128"></label>
+      <button data-edge="left">Set left</button><button data-edge="right">Set right</button></div>
+    <div class="row"><label>Tilt <input type="range" id="sTilt" min="0" max="255" value="128"></label>
+      <button data-edge="top">Set top</button><button data-edge="bottom">Set bottom</button>
+      <button data-edge="centre">Centre window here</button></div>
+    <div class="row"><label><input type="checkbox" id="invPan"> Invert pan</label>
+      <label><input type="checkbox" id="invTilt"> Invert tilt</label></div>
+    <div id="windowText" class="muted"></div>
+  </section>
+
+  <section>
+    <h2>Laser set-up (manual mode)</h2>
+    <p class="muted">The laser only fires when the Laser switch above is on. Keep the beam above head height.</p>
+    <div class="grid" id="laserFields"></div>
+    <div class="row"><button id="laserApply">Apply laser set-up</button><span id="laserMsg" class="muted"></span></div>
+  </section>
+
+  <section>
+    <h2>Channel explorer</h2>
+    <p class="muted">Find out what each channel does on a light. The laser is locked out here.</p>
+    <div class="row"><label>Fixture <select id="exFixture"></select></label><button id="exClear">Release sliders</button></div>
+    <div class="grid" id="exChannels"></div>
+  </section>
+
+  <section>
+    <h2>Venues</h2>
+    <div class="row">
+      <input type="text" id="venueName" placeholder="venue name" maxlength="40">
+      <button id="venueSave">Save current set-up</button>
+    </div>
+    <div class="row"><select id="venueList"></select><button id="venueLoad">Load</button><span id="venueMsg" class="muted"></span></div>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const LASER_FIELDS = [["pattern",255],["size",63],["colour",127],["rotation",127],["h_flip",127],["v_flip",127],["h_pos",127],["v_pos",127],["dots_lines",255]];
+let state = null, builtFixtures = false;
+
+async function api(path, body) {
+  const opts = body === undefined ? {} : { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body) };
+  const r = await fetch(path, opts);
+  let data = null; try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((data && data.detail) || r.statusText);
+  return data;
+}
+const post = (p, b) => api(p, b === undefined ? {} : b);
+const throttle = (fn, ms) => { let t = 0, pending = null; return (...a) => { const now = Date.now(); if (now - t >= ms) { t = now; fn(...a); } else { clearTimeout(pending); pending = setTimeout(() => { t = Date.now(); fn(...a); }, ms); } }; };
+const report = (el, p) => p.then(() => { el.textContent = ""; }).catch((e) => { el.textContent = e.message; });
+
+async function refresh() {
+  try { state = await api("/api/state"); } catch (e) { $("status").textContent = "no connection to the app"; $("status").className = "bad"; return; }
+  render();
+}
+
+function render() {
+  const s = state;
+  $("status").textContent = "adapter reconnects: " + s.adapter_reconnects;
+  $("status").className = s.adapter_reconnects ? "warn muted" : "muted";
+  $("laser").textContent = s.laser_on ? "LASER ON (click to switch off)" : "Laser OFF (click to switch on)";
+  $("laser").classList.toggle("on", s.laser_on);
+  $("blackout").textContent = s.blackout ? "Release blackout" : "Blackout";
+  $("blackout").classList.toggle("on", s.blackout);
+  document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === s.mode));
+  $("strobe").checked = s.strobe_enabled;
+  $("warning").textContent = s.warning || "";
+  const a = s.audio;
+  for (const [id, k] of [["mBass","bass"],["mMid","mid"],["mHigh","high"]]) $(id).style.height = a ? Math.round(Math.min(1, a[k]) * 44) + "px" : "2px";
+  $("audioText").textContent = a ? "listening" : "no audio (heads run the calm look)";
+  const w = s.venue.window;
+  $("windowText").textContent = w ? `Window: pan ${w.pan_min}-${w.pan_max}, tilt ${w.tilt_min}-${w.tilt_max}` : "No window set: heads stay dark and still.";
+  if (!builtFixtures) buildFixtureUi();
+  const head = $("setupHead").value, hc = s.venue.heads[head] || {};
+  if (document.activeElement !== $("invPan")) $("invPan").checked = !!hc.invert_pan;
+  if (document.activeElement !== $("invTilt")) $("invTilt").checked = !!hc.invert_tilt;
+}
+
+function buildFixtureUi() {
+  builtFixtures = true;
+  for (const f of state.fixtures) {
+    if (f.kind === "head") $("setupHead").add(new Option(f.name, f.name));
+    if (f.kind !== "laser") $("exFixture").add(new Option(f.name, f.name));
+  }
+  const lf = $("laserFields"); const cur = state.venue.laser;
+  for (const [name, top] of LASER_FIELDS) {
+    const l = document.createElement("label"); l.append(name + " (0-" + top + ") ");
+    const i = document.createElement("input"); i.type = "number"; i.min = 0; i.max = top; i.id = "lf_" + name; i.value = cur[name];
+    l.append(i); lf.append(l);
+  }
+  buildExplorer(); loadVenueList();
+}
+
+function buildExplorer() {
+  const box = $("exChannels"); box.textContent = "";
+  const f = state.fixtures.find((x) => x.name === $("exFixture").value); if (!f) return;
+  f.channels.forEach((ch, idx) => {
+    const l = document.createElement("label"); l.append((idx + 1) + " " + ch + " ");
+    const r = document.createElement("input"); r.type = "range"; r.min = 0; r.max = 255; r.value = 0;
+    const send = throttle((v) => api("/api/explorer", {fixture: f.name, channel: ch, value: +v}).catch(() => {}), 80);
+    r.oninput = () => send(r.value); l.append(r); box.append(l);
+  });
+}
+
+async function loadVenueList() {
+  const { venues } = await api("/api/venues"); const sel = $("venueList"); sel.textContent = "";
+  venues.forEach((v) => sel.add(new Option(v, v)));
+}
+
+const sendOverride = throttle((fixture, channel, value) => api("/api/explorer", {fixture, channel, value}).catch(() => {}), 80);
+$("laser").onclick = () => post("/api/laser", {on: !state.laser_on}).then(refresh);
+$("blackout").onclick = () => post("/api/blackout", {on: !state.blackout}).then(refresh);
+document.querySelectorAll(".mode").forEach((b) => b.onclick = () => post("/api/mode", {mode: b.dataset.mode}).then(refresh));
+$("strobe").onchange = () => post("/api/strobe", {on: $("strobe").checked}).then(refresh);
+$("sPan").oninput = () => sendOverride($("setupHead").value, "pan", +$("sPan").value);
+$("sTilt").oninput = () => sendOverride($("setupHead").value, "tilt", +$("sTilt").value);
+$("beam").onclick = async () => { const h = $("setupHead").value; await api("/api/explorer", {fixture: h, channel: "dimmer", value: 120}); await api("/api/explorer", {fixture: h, channel: "white", value: 255}); await api("/api/explorer", {fixture: h, channel: "pan", value: +$("sPan").value}); await api("/api/explorer", {fixture: h, channel: "tilt", value: +$("sTilt").value}); };
+$("clearManual").onclick = () => post("/api/explorer/clear");
+$("exClear").onclick = () => post("/api/explorer/clear");
+$("exFixture").onchange = buildExplorer;
+document.querySelectorAll("[data-edge]").forEach((b) => b.onclick = () => post("/api/venue/window", {edge: b.dataset.edge, fixture: $("setupHead").value}).then(refresh).catch((e) => { $("windowText").textContent = e.message; }));
+$("invPan").onchange = () => post("/api/venue/invert", {fixture: $("setupHead").value, pan: $("invPan").checked}).then(refresh);
+$("invTilt").onchange = () => post("/api/venue/invert", {fixture: $("setupHead").value, tilt: $("invTilt").checked}).then(refresh);
+$("setupHead").onchange = refresh;
+$("laserApply").onclick = () => { const body = {}; for (const [n] of LASER_FIELDS) body[n] = +$("lf_" + n).value; report($("laserMsg"), post("/api/venue/laser", body)); };
+$("venueSave").onclick = async () => { await report($("venueMsg"), post("/api/venues/save", {name: $("venueName").value})); loadVenueList(); };
+$("venueLoad").onclick = async () => { await report($("venueMsg"), post("/api/venues/load", {name: $("venueList").value})); builtFixtures = false; $("setupHead").textContent = ""; $("exFixture").textContent = ""; $("laserFields").textContent = ""; refresh(); };
+
+refresh(); setInterval(refresh, 1000);
+</script>
+</body>
+</html>
