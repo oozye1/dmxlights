@@ -51,6 +51,7 @@
       <div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
       <span id="audioText" class="muted"></span></div>
     <div id="warning" class="warn"></div>
+    <div id="manual" class="bad"></div>
   </section>
 
   <section>
@@ -112,7 +113,7 @@ const throttle = (fn, ms) => { let t = 0, pending = null; return (...a) => { con
 const report = (el, p) => p.then(() => { el.textContent = ""; }).catch((e) => { el.textContent = e.message; });
 
 async function refresh() {
-  try { state = await api("/api/state"); } catch (e) { $("status").textContent = "no connection to the app"; $("status").className = "bad"; return; }
+  try { state = await api("/api/state"); } catch (e) { $("status").textContent = "no connection to the app"; $("status").className = "bad"; $("laser").textContent = "Laser state UNKNOWN (no connection)"; $("laser").classList.remove("on"); $("blackout").textContent = "Blackout (state unknown)"; return; }
   render();
 }
 
@@ -127,6 +128,8 @@ function render() {
   document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === s.mode));
   $("strobe").checked = s.strobe_enabled;
   $("warning").textContent = s.warning || "";
+  const ov = Object.keys(s.overrides || {});
+  $("manual").textContent = ov.length ? "MANUAL CONTROL ACTIVE on " + ov.join(", ") + " - press Release sliders to hand the heads back to the music." : "";
   const a = s.audio;
   for (const [id, k] of [["mBass","bass"],["mMid","mid"],["mHigh","high"]]) $(id).style.height = a ? Math.round(Math.min(1, a[k]) * 44) + "px" : "2px";
   $("audioText").textContent = a ? "listening" : "no audio (heads run the calm look)";

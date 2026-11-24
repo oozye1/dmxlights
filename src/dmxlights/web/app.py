@@ -9,6 +9,7 @@ from typing import Callable, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from ..control import ControlState
@@ -69,6 +70,8 @@ def create_app(
     status: Callable[[], dict],
 ) -> FastAPI:
     app = FastAPI(title="dmxlights")
+    # blocks DNS-rebinding: a website cannot reach this API under its own hostname
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     venues_dir = Path(venues_dir)
     edges: dict[str, int] = {}
 
@@ -128,6 +131,7 @@ def create_app(
     # -- live switches ---------------------------------------------------------
     @app.post("/api/laser")
     def laser(body: OnBody) -> dict:
+        control.touch(time.monotonic())
         control.set_laser(body.on)
         return control.snapshot()
 
@@ -157,6 +161,8 @@ def create_app(
             raise HTTPException(403, "the laser cannot be driven from the explorer")
         if body.channel not in pf.profile.channels:
             raise HTTPException(404, f"unknown channel {body.channel!r}")
+        if body.channel == "strobe" and not control.strobe_enabled:
+            raise HTTPException(403, "enable strobe first (photosensitivity)")
         control.set_override(body.fixture, body.channel, body.value)
         return {"ok": True}
 

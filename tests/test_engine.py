@@ -43,6 +43,7 @@ def test_engine_no_window_dark_heads(tmp_path):
 def test_engine_lights_heads_with_window_and_audio(tmp_path):
     eng, _, buf, _ = make(tmp_path, feats=LOUD)
     eng.tick(0, DT)
+    eng.tick(3, DT)
     assert buf.read()[0][3] > 0
 
 
@@ -68,7 +69,7 @@ def test_engine_survives_audio_loss(tmp_path):
     eng, _, buf, audio = make(tmp_path, feats=LOUD)
     eng.tick(0, DT)
     audio.feats = None
-    eng.tick(1, DT)
+    eng.tick(3, DT)
     assert buf.read()[0][3] > 0  # calm dimmer 0.25 inside a valid window
 
 

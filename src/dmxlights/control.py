@@ -97,6 +97,7 @@ class ControlState:
         with self._lock:
             if self._page_seen_at is not None and now - self._page_seen_at > timeout:
                 self._laser_on = False
+                self._overrides = {}  # forgotten set-up sliders must not hold a head forever
 
     def snapshot(self) -> dict:
         with self._lock:

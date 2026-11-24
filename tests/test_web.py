@@ -31,7 +31,7 @@ def env(tmp_path):
     venues.mkdir()
     status = {"audio": None, "adapter_reconnects": 0, "warning": None}
     app = create_app(control, store, default_patch(), venues, lambda: dict(status))
-    return control, store, venues, TestClient(app)
+    return control, store, venues, TestClient(app, base_url="http://127.0.0.1")
 
 
 def test_index_served(env):

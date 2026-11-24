@@ -1,6 +1,7 @@
 """Main loop: audio -> looks -> OutputStage -> shared frame buffer."""
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 
@@ -12,6 +13,9 @@ from .stage import OutputStage
 from .venue import VenueStore
 
 
+HOLD_SECONDS = 2.5
+
+
 class Engine:
     def __init__(self, patch: Patch, store: VenueStore, control: ControlState, stage: OutputStage,
                  audio, look: LookEngine, buf: FrameBuffer):
@@ -19,31 +23,51 @@ class Engine:
         self.stage, self.audio, self.look, self.buf = stage, audio, look, buf
         self._reconnects_seen = buf.reconnects
         self.last_features = None
+        self._hold_until: float | None = None
+        self._window_seen = None
+        self._errors = 0
 
     def tick(self, now: float, dt: float) -> None:
         self.control.check_page(now)
         if self.buf.reconnects != self._reconnects_seen:
             self._reconnects_seen = self.buf.reconnects
             self.control.reset_laser()  # adapter came back: the laser must be re-armed by hand
+            self._hold_until = now + HOLD_SECONDS
+        venue = self.store.get()
+        if self._hold_until is None or venue.window != self._window_seen:
+            self._hold_until = now + HOLD_SECONDS  # first tick or window edited: head may be travelling
+            self._window_seen = venue.window
         feats = self.audio.latest(now)
         self.last_features = feats
         heads = self.look.step(feats, dt, self.control.mode)
+        if now < self._hold_until:  # dark while the heads travel to their pose
+            heads = {k: dataclasses.replace(v, dimmer=0.0, strobe=0.0) for k, v in heads.items()}
         frame = self.stage.render(
-            self.store.get(), heads, self.control.laser_on, self.control.blackout,
+            venue, heads, self.control.laser_on, self.control.blackout,
             self.control.strobe_enabled, self.control.overrides(),
         )
         self.buf.write(frame, now)
+        self.buf.ack_reconnects(self._reconnects_seen)
+
+    def tick_safe(self, now: float, dt: float) -> None:
+        try:
+            self.tick(now, dt)
+        except Exception:
+            self._errors += 1
+            if self._errors == 1:
+                import traceback
+                traceback.print_exc()
+            self.control.reset_laser()
+            self.buf.write(bytes(512), now)  # go dark now rather than leave the last frame up
+
+    def warning(self) -> str | None:
+        return f"Internal error in the light engine ({self._errors} so far): lights held dark." if self._errors else None
 
     def run(self, stop: threading.Event, fps: int = 30) -> None:
         period = 1.0 / fps
         last = time.monotonic()
         while not stop.is_set():
             now = time.monotonic()
-            try:
-                self.tick(now, now - last)
-            except Exception:
-                # never let a bug here leave stale lights on: stop writing, the sender's watchdog zeros the wire
-                import traceback
-                traceback.print_exc()
+            self.tick_safe(now, now - last)
             last = now
             stop.wait(max(0.0, period - (time.monotonic() - now)))

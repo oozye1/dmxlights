@@ -65,7 +65,7 @@ def _run(audio_device: str | None, port: int) -> int:
         return {
             "audio": None if f is None else {"bass": f.bass, "mid": f.mid, "high": f.high, "energy": f.energy},
             "adapter_reconnects": buf.reconnects,
-            "warning": (
+            "warning": engine.warning() or (
                 "DMX sender process has stopped - no light output. Restart the app."
                 if not sender.is_alive()
                 else (None if f is not None else "No audio: heads run the calm look.")

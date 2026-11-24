@@ -114,6 +114,7 @@ class FrameBuffer:
         self._data = multiprocessing.RawArray("B", 512)
         self._heartbeat = multiprocessing.RawValue("d", float("-inf"))
         self._reconnects = multiprocessing.RawValue("i", 0)
+        self._acked = multiprocessing.RawValue("i", 0)
 
     def write(self, frame: bytes, now: float) -> None:
         n = min(len(frame), 512)
@@ -130,10 +131,18 @@ class FrameBuffer:
     def note_reconnect(self) -> None:
         self._reconnects.value += 1
 
+    @property
+    def acked(self) -> int:
+        return self._acked.value
+
+    def ack_reconnects(self, n: int) -> None:
+        """Engine calls this once it has reset the laser for reconnect count n."""
+        self._acked.value = n
+
 
 def frame_for_wire(buf: FrameBuffer, now: float, channels_used: int, stale_after: float = 1.0) -> bytes:
     data, heartbeat = buf.read()
-    if now - heartbeat > stale_after:
+    if buf.reconnects != buf.acked or now - heartbeat > stale_after:
         return bytes(channels_used)
     return data[:channels_used]
 
@@ -194,4 +203,10 @@ def run_sender(
 
 def sender_main(buf: FrameBuffer, channels_used: int, stop) -> None:
     """Entry point for the sender process (must be importable for Windows spawn)."""
-    run_sender(buf, channels_used, FtdiOpenDmxDriver, stop)
+    parent = multiprocessing.parent_process()
+
+    class _Stop:
+        def is_set(self) -> bool:
+            return stop.is_set() or (parent is not None and not parent.is_alive())
+
+    run_sender(buf, channels_used, FtdiOpenDmxDriver, _Stop())

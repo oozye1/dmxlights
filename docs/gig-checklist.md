@@ -11,7 +11,7 @@ Start the app with `python -m dmxlights run` and open http://127.0.0.1:8765/ .
    *Pass:* pan, tilt, dimmer, RGBW and strobe respond as in the profile.
 4. **Idle jitter.** Both heads dark and still for 10 minutes.
    *Pass:* no visible twitching. A fail means a different adapter, not a software workaround.
-5. **Movement window.** Set left / right / top / bottom (all four), then centre for the venue. Run the auto look for 5 minutes.
+5. **Movement window.** (One window is shared by both heads. Mirrored or rotated mounting can make head2's safe range differ: after setting the window on head1, select head2 in the set-up and confirm it also stays inside, using the sliders at each edge.) Set left / right / top / bottom (all four), then centre for the venue. Run the auto look for 5 minutes.
    *Pass:* beams never leave the window, and never go behind the DJ.
 6. **Laser signal-loss test.** Arm the laser, then kill the app. Separately, arm it again and pull the DMX cable.
    Record whether the laser stays on, goes off, or falls back to its own mode.
