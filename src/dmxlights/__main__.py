@@ -21,13 +21,92 @@ def _probe() -> int:
     return 0
 
 
+def _devices() -> int:
+    from .audio import list_loopback_devices
+
+    names = list_loopback_devices()
+    if not names:
+        print("No WASAPI loopback devices found (is pyaudiowpatch installed?).")
+        return 1
+    for n in names:
+        print(n)
+    return 0
+
+
+def _run(audio_device: str | None, port: int) -> int:
+    import multiprocessing
+    import threading
+    from pathlib import Path
+
+    from .audio import AudioMonitor, LoopbackSource
+    from .control import ControlState
+    from .engine import Engine
+    from .looks import LookEngine
+    from .patch import default_patch
+    from .sender import FrameBuffer, sender_main
+    from .stage import OutputStage
+    from .venue import VenueStore
+    from .web.app import create_app, serve
+
+    data_dir = Path.cwd() / "data"
+    patch = default_patch()
+    store = VenueStore(data_dir / "active_venue.json")
+    control = ControlState()
+    buf = FrameBuffer()
+    audio = AudioMonitor(lambda: LoopbackSource(audio_device))
+    engine = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(), buf)
+
+    stop_proc = multiprocessing.Event()
+    sender = multiprocessing.Process(target=sender_main, args=(buf, patch.channels_used, stop_proc), daemon=True)
+    stop = threading.Event()
+
+    def status() -> dict:
+        f = engine.last_features
+        return {
+            "audio": None if f is None else {"bass": f.bass, "mid": f.mid, "high": f.high, "energy": f.energy},
+            "adapter_reconnects": buf.reconnects,
+            "warning": (
+                "DMX sender process has stopped - no light output. Restart the app."
+                if not sender.is_alive()
+                else (None if f is not None else "No audio: heads run the calm look.")
+            ),
+        }
+
+    app = create_app(control, store, patch, data_dir / "venues", status)
+    sender.start()
+    audio.start()
+    thread = threading.Thread(target=engine.run, args=(stop,), name="engine", daemon=True)
+    thread.start()
+    print(f"Control page: http://127.0.0.1:{port}/   (Ctrl+C to quit; lights go dark)")
+    try:
+        serve(app, port=port)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        control.engage_blackout()  # laser off first
+        stop.set()
+        thread.join(timeout=2)
+        audio.stop()
+        stop_proc.set()
+        sender.join(timeout=3)  # sender writes zeros on stop
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="dmxlights")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("probe", help="list attached FTDI DMX adapters")
+    sub.add_parser("devices", help="list audio loopback devices")
+    run = sub.add_parser("run", help="start the controller")
+    run.add_argument("--audio-device", default=None, help="part of the output device name to capture")
+    run.add_argument("--port", type=int, default=8765)
     args = parser.parse_args(argv)
     if args.cmd == "probe":
         return _probe()
+    if args.cmd == "devices":
+        return _devices()
+    if args.cmd == "run":
+        return _run(args.audio_device, args.port)
     return 2
 
 

@@ -190,3 +190,8 @@ def run_sender(
                 driver.close()
             except Exception:
                 pass
+
+
+def sender_main(buf: FrameBuffer, channels_used: int, stop) -> None:
+    """Entry point for the sender process (must be importable for Windows spawn)."""
+    run_sender(buf, channels_used, FtdiOpenDmxDriver, stop)

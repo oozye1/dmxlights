@@ -1,0 +1,91 @@
+import random
+
+from dmxlights.audio import AudioFeatures
+from dmxlights.control import ControlState
+from dmxlights.engine import Engine
+from dmxlights.looks import LookEngine
+from dmxlights.patch import default_patch
+from dmxlights.sender import FrameBuffer
+from dmxlights.stage import OutputStage
+from dmxlights.venue import HeadConfig, LaserSetup, MovementWindow, VenueConfig, VenueStore
+
+DT = 1 / 30
+WINDOW = VenueConfig("t", MovementWindow(64, 192, 32, 96), {"head1": HeadConfig(), "head2": HeadConfig()}, LaserSetup())
+
+
+class FakeAudio:
+    def __init__(self, feats=None):
+        self.feats = feats
+
+    def latest(self, now):
+        return self.feats
+
+
+def make(tmp_path, window=True, feats=None):
+    patch = default_patch()
+    store = VenueStore(tmp_path / "active.json")
+    if window:
+        store.update(WINDOW)
+    control, buf, audio = ControlState(), FrameBuffer(), FakeAudio(feats)
+    eng = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(seed=1), buf)
+    return eng, control, buf, audio
+
+
+LOUD = AudioFeatures(0.8, 0.5, 0.5, 0.8, True)
+
+
+def test_engine_no_window_dark_heads(tmp_path):
+    eng, _, buf, _ = make(tmp_path, window=False, feats=LOUD)
+    eng.tick(0, DT)
+    assert buf.read()[0][3] == 0 and buf.read()[0][13] == 0
+
+
+def test_engine_lights_heads_with_window_and_audio(tmp_path):
+    eng, _, buf, _ = make(tmp_path, feats=LOUD)
+    eng.tick(0, DT)
+    assert buf.read()[0][3] > 0
+
+
+def test_engine_blackout_zero_light_and_laser(tmp_path):
+    eng, control, buf, _ = make(tmp_path, feats=LOUD)
+    control.set_laser(True)
+    control.engage_blackout()
+    eng.tick(0, DT)
+    f = buf.read()[0]
+    assert f[20] == 0 and f[3] == 0
+
+
+def test_engine_resets_laser_on_adapter_reconnect(tmp_path):
+    eng, control, buf, _ = make(tmp_path)
+    control.set_laser(True)
+    buf.note_reconnect()
+    eng.tick(0, DT)
+    assert control.laser_on is False
+    assert buf.read()[0][20] == 0
+
+
+def test_engine_survives_audio_loss(tmp_path):
+    eng, _, buf, audio = make(tmp_path, feats=LOUD)
+    eng.tick(0, DT)
+    audio.feats = None
+    eng.tick(1, DT)
+    assert buf.read()[0][3] > 0  # calm dimmer 0.25 inside a valid window
+
+
+def test_engine_switches_laser_off_when_page_lost(tmp_path):
+    eng, control, buf, _ = make(tmp_path)
+    control.touch(0)
+    control.set_laser(True)
+    eng.tick(0, DT)
+    assert buf.read()[0][20] == 96
+    eng.tick(6, DT)
+    assert control.laser_on is False and buf.read()[0][20] == 0
+
+
+def test_engine_audio_never_touches_laser(tmp_path):
+    eng, control, buf, audio = make(tmp_path)
+    rng = random.Random(5)
+    for k in range(300):
+        audio.feats = AudioFeatures(rng.random(), rng.random(), rng.random(), rng.random(), rng.random() < 0.3)
+        eng.tick(k * DT, DT)
+        assert buf.read()[0][20:30] == bytes(10)
