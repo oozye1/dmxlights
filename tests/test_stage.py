@@ -139,3 +139,15 @@ def test_generic_fixture_override_passes_through():
     f = render(OutputStage(patch), overrides={"g": {"ch3": 77}})
     assert f[2] == 77
     assert render(OutputStage(patch), overrides={"g": {"ch3": 77}}, blackout=True)[2] == 0
+
+
+def test_par_is_driven_only_by_the_explorer_and_goes_dark_in_blackout():
+    from dmxlights.patch import default_patch
+    from dmxlights.venue import default_venue
+
+    stage = OutputStage(default_patch())
+    ov = {"par": {"ch1": 200, "ch4": 90}}
+    frame = stage.render(default_venue(), {}, False, False, False, ov)
+    assert (frame[30], frame[33]) == (200, 90)
+    assert stage.render(default_venue(), {}, False, True, False, ov)[30:46] == bytes(16)
+    assert stage.render(default_venue(), {}, False, False, False, {})[30:46] == bytes(16)
