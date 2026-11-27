@@ -217,3 +217,10 @@ def test_pads_script_served(env):
     r = env[3].get("/pads.js")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript")
     assert "moveCorner" in r.text
+
+
+def test_index_has_head_pad(env):
+    html = env[3].get("/").text
+    for marker in ('id="headPad"', 'id="testLimits"', 'id="done"', 'src="/pads.js"'):
+        assert marker in html
+    assert "data-edge" not in html

@@ -26,6 +26,13 @@
   input[type=text], select { background:#0e1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
   .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 16px; }
   .muted { color: var(--dim); font-size: 13px; }
+  .pad { position:relative; margin:18px; background:#0e1115; border:1px solid var(--line); touch-action:none; user-select:none; cursor:crosshair; }
+  #headPad { aspect-ratio: 8 / 5; }
+  .box { position:absolute; border:2px solid var(--accent); background:rgba(74,163,255,.12); pointer-events:none; }
+  .box.unsaved { border-style:dashed; }
+  .handle { position:absolute; width:32px; height:32px; margin:-16px; border-radius:50%; background:var(--accent); border:3px solid #fff; z-index:2; cursor:grab; pointer-events:auto; }
+  [data-corner=tl] { left:0; top:0; } [data-corner=tr] { left:100%; top:0; } [data-corner=bl] { left:0; top:100%; } [data-corner=br] { left:100%; top:100%; }
+  .dot { position:absolute; width:18px; height:18px; margin:-9px; border-radius:50%; background:#ffcb6b; z-index:1; pointer-events:none; }
 </style>
 </head>
 <body>
@@ -55,21 +62,25 @@
   </section>
 
   <section>
-    <h2>Set-up: movement window</h2>
-    <p class="muted">Turn the beam on, move the sliders to each edge, then press its button. Heads only move inside the window; with no window they stay dark.</p>
+    <h2>Set-up: head limits</h2>
+    <p class="muted">Press Beam on, drag the yellow dot to move the head, and drag the blue corners to set the limits. Both heads share one box. Pan goes across, tilt goes down. Press Done when finished.</p>
     <div class="row">
       <label>Head <select id="setupHead"></select></label>
       <button id="beam">Beam on</button>
-      <button id="clearManual">Release sliders</button>
+      <button id="testLimits">Test limits</button>
+      <button id="done">Done</button>
     </div>
-    <div class="row"><label>Pan <input type="range" id="sPan" min="0" max="255" value="128"></label>
-      <button data-edge="left">Set left</button><button data-edge="right">Set right</button></div>
-    <div class="row"><label>Tilt <input type="range" id="sTilt" min="0" max="255" value="128"></label>
-      <button data-edge="top">Set top</button><button data-edge="bottom">Set bottom</button>
-      <button data-edge="centre">Centre window here</button></div>
+    <div id="headPad" class="pad">
+      <div id="headBox" class="box unsaved">
+        <div class="handle" data-corner="tl"></div><div class="handle" data-corner="tr"></div>
+        <div class="handle" data-corner="bl"></div><div class="handle" data-corner="br"></div>
+      </div>
+      <div id="headDot" class="dot"></div>
+    </div>
     <div class="row"><label><input type="checkbox" id="invPan"> Invert pan</label>
       <label><input type="checkbox" id="invTilt"> Invert tilt</label></div>
     <div id="windowText" class="muted"></div>
+    <div id="headMsg" class="warn"></div>
   </section>
 
   <section>
@@ -96,6 +107,7 @@
   </section>
 </main>
 
+<script src="/pads.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const LASER_FIELDS = [["pattern",255],["size",63],["colour",127],["rotation",127],["h_flip",127],["v_flip",127],["h_pos",127],["v_pos",127],["dots_lines",255]];
@@ -113,11 +125,12 @@ const throttle = (fn, ms) => { let t = 0, pending = null; return (...a) => { con
 const report = (el, p) => p.then(() => { el.textContent = ""; }).catch((e) => { el.textContent = e.message; });
 
 async function refresh() {
-  try { state = await api("/api/state"); } catch (e) { $("status").textContent = "no connection to the app"; $("status").className = "bad"; $("laser").textContent = "Laser state UNKNOWN (no connection)"; $("laser").classList.remove("on"); $("blackout").textContent = "Blackout (state unknown)"; return; }
-  render();
+  const seq = editSeq;
+  try { state = await api("/api/state"); } catch (e) { stopTest(); $("status").textContent = "no connection to the app"; $("status").className = "bad"; $("laser").textContent = "Laser state UNKNOWN (no connection)"; $("laser").classList.remove("on"); $("blackout").textContent = "Blackout (state unknown)"; return; }
+  render(seq);
 }
 
-function render() {
+function render(seq) {
   const s = state;
   $("status").textContent = "adapter reconnects: " + s.adapter_reconnects;
   $("status").className = s.adapter_reconnects ? "warn muted" : "muted";
@@ -129,16 +142,16 @@ function render() {
   $("strobe").checked = s.strobe_enabled;
   $("warning").textContent = s.warning || "";
   const ov = Object.keys(s.overrides || {});
-  $("manual").textContent = ov.length ? "MANUAL CONTROL ACTIVE on " + ov.join(", ") + " - press Release sliders to hand the heads back to the music." : "";
+  $("manual").textContent = ov.length ? "MANUAL CONTROL ACTIVE on " + ov.join(", ") + " - press Done to hand the heads back to the music." : "";
   const a = s.audio;
   for (const [id, k] of [["mBass","bass"],["mMid","mid"],["mHigh","high"]]) $(id).style.height = a ? Math.round(Math.min(1, a[k]) * 44) + "px" : "2px";
   $("audioText").textContent = a ? "listening" : "no audio (heads run the calm look)";
-  const w = s.venue.window;
-  $("windowText").textContent = w ? `Window: pan ${w.pan_min}-${w.pan_max}, tilt ${w.tilt_min}-${w.tilt_max}` : "No window set: heads stay dark and still.";
   if (!builtFixtures) buildFixtureUi();
   const head = $("setupHead").value, hc = s.venue.heads[head] || {};
   if (document.activeElement !== $("invPan")) $("invPan").checked = !!hc.invert_pan;
   if (document.activeElement !== $("invTilt")) $("invTilt").checked = !!hc.invert_tilt;
+  // a poll that started before an edit is stale: never let it move what the DJ just dragged
+  if (seq === editSeq && !drag && !savesPending) syncHeadPad();
 }
 
 function buildFixtureUi() {
@@ -172,21 +185,137 @@ async function loadVenueList() {
   venues.forEach((v) => sel.add(new Option(v, v)));
 }
 
-const sendOverride = throttle((fixture, channel, value) => api("/api/explorer", {fixture, channel, value}).catch(() => {}), 80);
+// -- head pad ------------------------------------------------------------
+const SUGGESTED = { pan_min: 64, pan_max: 192, tilt_min: 64, tilt_max: 192 };  // shown dashed, never saved by itself
+let win = { ...SUGGESTED }, winSaved = false, dot = null, drag = null;
+let editSeq = 0, savesPending = 0, testRun = 0, dotTimer = null;
+let queue = Promise.resolve();  // venue and manual-control requests go out one at a time, in order
+
+function send(path, body) {
+  const result = queue.then(() => post(path, body));
+  queue = result.catch(() => {});
+  return result;
+}
+
+function syncHeadPad() {
+  winSaved = !!state.venue.window;
+  win = { ...(state.venue.window || SUGGESTED) };
+  if (!dot) resetDot();
+  drawHeadPad();
+}
+
+function resetDot() {
+  const ov = (state.overrides || {})[$("setupHead").value] || {};
+  dot = { pan: ov.pan ?? Math.round((win.pan_min + win.pan_max) / 2),
+          tilt: ov.tilt ?? Math.round((win.tilt_min + win.tilt_max) / 2) };
+}
+
+function drawHeadPad() {
+  const pc = (v) => (v / 255 * 100) + "%";
+  const box = $("headBox").style;
+  box.left = pc(win.pan_min); box.width = pc(win.pan_max - win.pan_min);
+  box.top = pc(win.tilt_min); box.height = pc(win.tilt_max - win.tilt_min);
+  $("headBox").classList.toggle("unsaved", !winSaved);
+  if (dot) { $("headDot").style.left = pc(dot.pan); $("headDot").style.top = pc(dot.tilt); }
+  $("windowText").textContent = winSaved
+    ? `Limits: pan ${win.pan_min}-${win.pan_max}, tilt ${win.tilt_min}-${win.tilt_max}`
+    : "These limits are not saved. Drag a corner to set them.";
+}
+
+function headFailed(e) { stopTest(); $("headMsg").textContent = e.message; }
+
+function sendHead(channels) {
+  const fixture = $("setupHead").value;
+  return Promise.all(Object.entries(channels).map(([channel, value]) => send("/api/explorer", {fixture, channel, value})))
+    .then(() => { $("headMsg").textContent = ""; });
+}
+
+function cancelDot() { clearTimeout(dotTimer); dotTimer = null; }
+
+function flushDot() {
+  cancelDot();
+  sendHead({ pan: dot.pan, tilt: dot.tilt }).catch(headFailed);
+}
+
+function stopTest() { testRun++; }
+
+// stop anything that could still move a head
+function stopHead() { stopTest(); cancelDot(); }
+
+async function testLimits() {
+  stopHead();
+  const run = testRun;
+  try {
+    for (const [pan, tilt] of Pads.limitPoints(win)) {
+      if (run !== testRun) return;
+      dot = { pan, tilt }; drawHeadPad();
+      await sendHead({ dimmer: 120, white: 255, pan, tilt });
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  } catch (e) { headFailed(e); }
+}
+
+function releaseHeads() {
+  stopHead();
+  send("/api/explorer/clear").then(() => { $("headMsg").textContent = ""; refresh(); }).catch(headFailed);
+}
+
+function saveWindow() {
+  editSeq++; savesPending++; winSaved = false; drawHeadPad();
+  send("/api/venue/window", win)
+    .then(() => { winSaved = true; $("headMsg").textContent = ""; })
+    .catch((e) => { $("headMsg").textContent = "Limits NOT saved: " + e.message; })
+    .finally(() => { editSeq++; savesPending--; drawHeadPad(); refresh(); });
+}
+
+// pointer position -> pad values 0..max
+function padPoint(pad, ev, max) {
+  const r = pad.getBoundingClientRect();
+  return [Pads.toValue(ev.clientX - r.left - pad.clientLeft, pad.clientWidth, max),
+          Pads.toValue(ev.clientY - r.top - pad.clientTop, pad.clientHeight, max)];
+}
+
+function headMove(ev) {
+  const [pan, tilt] = padPoint($("headPad"), ev, 255);
+  if (drag.corner) {
+    const next = Pads.moveCorner(win, drag.corner, pan, tilt);
+    if (JSON.stringify(next) !== JSON.stringify(win)) { win = next; drag.moved = true; }
+  } else {
+    dot = { pan, tilt };
+    if (!dotTimer) dotTimer = setTimeout(flushDot, 80);
+  }
+  drawHeadPad();
+}
+
+function headDragEnd(ev) {
+  if (!drag || ev.pointerId !== drag.id) return;
+  const ended = drag; drag = null; editSeq++;
+  if (!ended.corner) flushDot();
+  else if (ended.moved) saveWindow();
+}
+
+$("headPad").onpointerdown = (ev) => {
+  if (drag || !dot) return;
+  ev.preventDefault(); stopTest(); editSeq++;
+  drag = { id: ev.pointerId, corner: ev.target.dataset.corner || null, moved: false };
+  $("headPad").setPointerCapture(ev.pointerId);
+  if (!drag.corner) headMove(ev);
+};
+$("headPad").onpointermove = (ev) => { if (drag && ev.pointerId === drag.id) headMove(ev); };
+$("headPad").onpointerup = $("headPad").onpointercancel = $("headPad").onlostpointercapture = headDragEnd;
+
 $("laser").onclick = () => post("/api/laser", {on: !state.laser_on}).then(refresh);
 $("blackout").onclick = () => post("/api/blackout", {on: !state.blackout}).then(refresh);
 document.querySelectorAll(".mode").forEach((b) => b.onclick = () => post("/api/mode", {mode: b.dataset.mode}).then(refresh));
 $("strobe").onchange = () => post("/api/strobe", {on: $("strobe").checked}).then(refresh);
-$("sPan").oninput = () => sendOverride($("setupHead").value, "pan", +$("sPan").value);
-$("sTilt").oninput = () => sendOverride($("setupHead").value, "tilt", +$("sTilt").value);
-$("beam").onclick = async () => { const h = $("setupHead").value; await api("/api/explorer", {fixture: h, channel: "dimmer", value: 120}); await api("/api/explorer", {fixture: h, channel: "white", value: 255}); await api("/api/explorer", {fixture: h, channel: "pan", value: +$("sPan").value}); await api("/api/explorer", {fixture: h, channel: "tilt", value: +$("sTilt").value}); };
-$("clearManual").onclick = () => post("/api/explorer/clear");
-$("exClear").onclick = () => post("/api/explorer/clear");
+$("exClear").onclick = releaseHeads;
+$("done").onclick = releaseHeads;
+$("beam").onclick = () => { stopHead(); sendHead({ dimmer: 120, white: 255, pan: dot.pan, tilt: dot.tilt }).catch(headFailed); };
+$("testLimits").onclick = testLimits;
 $("exFixture").onchange = buildExplorer;
-document.querySelectorAll("[data-edge]").forEach((b) => b.onclick = () => post("/api/venue/window", {edge: b.dataset.edge, fixture: $("setupHead").value}).then(refresh).catch((e) => { $("windowText").textContent = e.message; }));
 $("invPan").onchange = () => post("/api/venue/invert", {fixture: $("setupHead").value, pan: $("invPan").checked}).then(refresh);
 $("invTilt").onchange = () => post("/api/venue/invert", {fixture: $("setupHead").value, tilt: $("invTilt").checked}).then(refresh);
-$("setupHead").onchange = refresh;
+$("setupHead").onchange = () => { stopHead(); resetDot(); drawHeadPad(); refresh(); };
 $("laserApply").onclick = () => { const body = {}; for (const [n] of LASER_FIELDS) body[n] = +$("lf_" + n).value; report($("laserMsg"), post("/api/venue/laser", body)); };
 $("venueSave").onclick = async () => { await report($("venueMsg"), post("/api/venues/save", {name: $("venueName").value})); loadVenueList(); };
 $("venueLoad").onclick = async () => { await report($("venueMsg"), post("/api/venues/load", {name: $("venueList").value})); builtFixtures = false; $("setupHead").textContent = ""; $("exFixture").textContent = ""; $("laserFields").textContent = ""; refresh(); };
