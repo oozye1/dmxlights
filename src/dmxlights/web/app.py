@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
@@ -105,6 +105,10 @@ def create_app(
     @app.get("/", response_class=HTMLResponse)
     def index() -> str:
         return (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+
+    @app.get("/pads.js")
+    def pads_js() -> Response:
+        return Response((STATIC_DIR / "pads.js").read_text(encoding="utf-8"), media_type="text/javascript")
 
     @app.get("/api/state")
     def state() -> dict:

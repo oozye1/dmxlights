@@ -211,3 +211,9 @@ def test_bad_venue_names_rejected(env):
 
 def test_default_host_is_localhost():
     assert DEFAULT_HOST == "127.0.0.1"
+
+
+def test_pads_script_served(env):
+    r = env[3].get("/pads.js")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/javascript")
+    assert "moveCorner" in r.text
