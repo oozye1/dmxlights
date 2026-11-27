@@ -224,3 +224,10 @@ def test_index_has_head_pad(env):
     for marker in ('id="headPad"', 'id="testLimits"', 'id="done"', 'src="/pads.js"'):
         assert marker in html
     assert "data-edge" not in html
+
+
+def test_index_has_laser_pad_and_save_message(env):
+    html = env[3].get("/").text
+    for marker in ('id="laserPad"', 'id="laserSize"', 'id="shapePrev"', 'id="shapeNext"', 'id="saveMsg"'):
+        assert marker in html
+    assert "laserApply" not in html

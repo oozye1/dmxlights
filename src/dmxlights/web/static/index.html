@@ -28,6 +28,11 @@
   .muted { color: var(--dim); font-size: 13px; }
   .pad { position:relative; margin:18px; background:#0e1115; border:1px solid var(--line); touch-action:none; user-select:none; cursor:crosshair; }
   #headPad { aspect-ratio: 8 / 5; }
+  #laserPad { aspect-ratio: 1; max-width: 420px; }
+  .cross { position:absolute; width:28px; height:28px; margin:-14px; pointer-events:none; }
+  .cross::before, .cross::after { content:""; position:absolute; background:var(--danger); }
+  .cross::before { left:12px; width:4px; height:28px; } .cross::after { top:12px; height:4px; width:28px; }
+  summary { cursor:pointer; color: var(--dim); }
   .box { position:absolute; border:2px solid var(--accent); background:rgba(74,163,255,.12); pointer-events:none; }
   .box.unsaved { border-style:dashed; }
   .handle { position:absolute; width:32px; height:32px; margin:-16px; border-radius:50%; background:var(--accent); border:3px solid #fff; z-index:2; cursor:grab; pointer-events:auto; }
@@ -84,10 +89,13 @@
   </section>
 
   <section>
-    <h2>Laser set-up (manual mode)</h2>
-    <p class="muted">The laser only fires when the Laser switch above is on. Keep the beam above head height.</p>
-    <div class="grid" id="laserFields"></div>
-    <div class="row"><button id="laserApply">Apply laser set-up</button><span id="laserMsg" class="muted"></span></div>
+    <h2>Set-up: laser</h2>
+    <p class="muted">Drag the cross to aim. Changes save as you make them. The laser only fires when the Laser switch above is on. Keep the beam above head height.</p>
+    <div id="laserPad" class="pad"><div id="laserCross" class="cross"></div></div>
+    <div class="row"><label>Size <input type="range" id="laserSize" min="0" max="63" value="0"></label></div>
+    <div class="row"><span>Shape</span><button id="shapePrev">&lsaquo;</button><span id="shapeText">0</span><button id="shapeNext">&rsaquo;</button></div>
+    <details><summary>More settings</summary><div class="grid" id="laserFields"></div></details>
+    <div id="laserMsg" class="warn"></div>
   </section>
 
   <section>
@@ -101,7 +109,8 @@
     <h2>Venues</h2>
     <div class="row">
       <input type="text" id="venueName" placeholder="venue name" maxlength="40">
-      <button id="venueSave">Save current set-up</button>
+      <button id="venueSave">Save</button>
+      <span id="saveMsg"></span>
     </div>
     <div class="row"><select id="venueList"></select><button id="venueLoad">Load</button><span id="venueMsg" class="muted"></span></div>
   </section>
@@ -110,7 +119,7 @@
 <script src="/pads.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
-const LASER_FIELDS = [["pattern",255],["size",63],["colour",127],["rotation",127],["h_flip",127],["v_flip",127],["h_pos",127],["v_pos",127],["dots_lines",255]];
+const LASER_FIELDS = [["colour",127],["rotation",127],["h_flip",127],["v_flip",127],["dots_lines",255]];  // under "More settings"
 let state = null, builtFixtures = false;
 
 async function api(path, body) {
@@ -122,7 +131,6 @@ async function api(path, body) {
 }
 const post = (p, b) => api(p, b === undefined ? {} : b);
 const throttle = (fn, ms) => { let t = 0, pending = null; return (...a) => { const now = Date.now(); if (now - t >= ms) { t = now; fn(...a); } else { clearTimeout(pending); pending = setTimeout(() => { t = Date.now(); fn(...a); }, ms); } }; };
-const report = (el, p) => p.then(() => { el.textContent = ""; }).catch((e) => { el.textContent = e.message; });
 
 async function refresh() {
   const seq = editSeq;
@@ -152,6 +160,7 @@ function render(seq) {
   if (document.activeElement !== $("invTilt")) $("invTilt").checked = !!hc.invert_tilt;
   // a poll that started before an edit is stale: never let it move what the DJ just dragged
   if (seq === editSeq && !drag && !savesPending) syncHeadPad();
+  if (seq === editSeq && !laserDrag && !savesPending && !laserTimer) syncLaser();
 }
 
 function buildFixtureUi() {
@@ -164,6 +173,7 @@ function buildFixtureUi() {
   for (const [name, top] of LASER_FIELDS) {
     const l = document.createElement("label"); l.append(name + " (0-" + top + ") ");
     const i = document.createElement("input"); i.type = "number"; i.min = 0; i.max = top; i.id = "lf_" + name; i.value = cur[name];
+    i.oninput = () => { if (i.value !== "") setLaser({ [name]: Number(i.value) }); };  // an empty box is not a 0
     l.append(i); lf.append(l);
   }
   buildExplorer(); loadVenueList();
@@ -268,6 +278,95 @@ function saveWindow() {
     .finally(() => { editSeq++; savesPending--; drawHeadPad(); refresh(); });
 }
 
+// -- laser set-up (never switches the laser on) ---------------------------
+let laser = null, laserDrag = null, laserChanges = {}, laserTimer = null;
+
+function syncLaser() {
+  laser = { ...state.venue.laser };
+  drawLaser();
+}
+
+function drawLaser() {
+  const pc = (v) => (v / 127 * 100) + "%";
+  $("laserCross").style.left = pc(laser.h_pos); $("laserCross").style.top = pc(laser.v_pos);
+  $("laserSize").value = laser.size;
+  $("shapeText").textContent = laser.pattern;
+  for (const [name] of LASER_FIELDS) {
+    const i = $("lf_" + name);
+    if (i && document.activeElement !== i) i.value = laser[name];
+  }
+}
+
+// changes are merged and sent at most every 100 ms, so a drag never drops another setting
+function setLaser(changes) {
+  if (!laser) return;
+  editSeq++;
+  Object.assign(laser, changes); Object.assign(laserChanges, changes);
+  drawLaser();
+  if (!laserTimer) laserTimer = setTimeout(flushLaser, 100);
+}
+
+function flushLaser() {
+  if (!laserTimer) return;
+  clearTimeout(laserTimer); laserTimer = null;
+  const body = laserChanges; laserChanges = {};
+  savesPending++;
+  send("/api/venue/laser", body)
+    .then(() => { $("laserMsg").textContent = ""; })
+    .catch((e) => { $("laserMsg").textContent = "Laser setting NOT saved: " + e.message; })
+    .finally(() => { editSeq++; savesPending--; });
+}
+
+function laserMove(ev) {
+  const [h_pos, v_pos] = padPoint($("laserPad"), ev, 127);
+  setLaser({ h_pos, v_pos });
+}
+
+$("laserPad").onpointerdown = (ev) => {
+  if (laserDrag !== null || !laser) return;
+  ev.preventDefault(); laserDrag = ev.pointerId;
+  $("laserPad").setPointerCapture(ev.pointerId);
+  laserMove(ev);
+};
+$("laserPad").onpointermove = (ev) => { if (ev.pointerId === laserDrag) laserMove(ev); };
+$("laserPad").onpointerup = $("laserPad").onpointercancel = $("laserPad").onlostpointercapture = (ev) => {
+  if (ev.pointerId !== laserDrag) return;
+  laserDrag = null; flushLaser();
+};
+$("laserSize").oninput = () => setLaser({ size: Number($("laserSize").value) });
+const stepShape = (by) => { if (laser) setLaser({ pattern: Math.min(255, Math.max(0, laser.pattern + by)) }); };
+$("shapePrev").onclick = () => stepShape(-5);
+$("shapeNext").onclick = () => stepShape(5);
+
+// -- venues ----------------------------------------------------------------
+function showSave(text, ok) {
+  $("saveMsg").textContent = text;
+  $("saveMsg").className = ok ? "good" : "bad";
+}
+
+async function saveVenue() {
+  const name = $("venueName").value;
+  showSave("", true); flushLaser();
+  await queue;  // let edits still on their way arrive first
+  try {
+    await send("/api/venues/save", { name });
+  } catch (e) { showSave("NOT saved: " + e.message, false); return; }
+  showSave("Saved \u2713", true);
+  try { await loadVenueList(); $("venueList").value = name; } catch (e) { $("venueMsg").textContent = e.message; }
+}
+
+async function loadSelectedVenue() {
+  stopHead(); flushLaser(); showSave("", true);
+  editSeq++; savesPending++;
+  try {
+    await send("/api/venues/load", { name: $("venueList").value });
+    $("venueName").value = $("venueList").value; $("venueMsg").textContent = "Loaded";
+    dot = null;
+  } catch (e) { $("venueMsg").textContent = "NOT loaded: " + e.message; }
+  finally { editSeq++; savesPending--; }
+  refresh();
+}
+
 // pointer position -> pad values 0..max
 function padPoint(pad, ev, max) {
   const r = pad.getBoundingClientRect();
@@ -316,9 +415,9 @@ $("exFixture").onchange = buildExplorer;
 $("invPan").onchange = () => post("/api/venue/invert", {fixture: $("setupHead").value, pan: $("invPan").checked}).then(refresh);
 $("invTilt").onchange = () => post("/api/venue/invert", {fixture: $("setupHead").value, tilt: $("invTilt").checked}).then(refresh);
 $("setupHead").onchange = () => { stopHead(); resetDot(); drawHeadPad(); refresh(); };
-$("laserApply").onclick = () => { const body = {}; for (const [n] of LASER_FIELDS) body[n] = +$("lf_" + n).value; report($("laserMsg"), post("/api/venue/laser", body)); };
-$("venueSave").onclick = async () => { await report($("venueMsg"), post("/api/venues/save", {name: $("venueName").value})); loadVenueList(); };
-$("venueLoad").onclick = async () => { await report($("venueMsg"), post("/api/venues/load", {name: $("venueList").value})); builtFixtures = false; $("setupHead").textContent = ""; $("exFixture").textContent = ""; $("laserFields").textContent = ""; refresh(); };
+$("venueSave").onclick = saveVenue;
+$("venueName").oninput = () => showSave("", true);
+$("venueLoad").onclick = loadSelectedVenue;
 
 refresh(); setInterval(refresh, 1000);
 </script>
