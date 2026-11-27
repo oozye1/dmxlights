@@ -37,7 +37,7 @@
   .box.unsaved { border-style:dashed; }
   .handle { position:absolute; width:32px; height:32px; margin:-16px; border-radius:50%; background:var(--accent); border:3px solid #fff; z-index:2; cursor:grab; pointer-events:auto; }
   [data-corner=tl] { left:0; top:0; } [data-corner=tr] { left:100%; top:0; } [data-corner=bl] { left:0; top:100%; } [data-corner=br] { left:100%; top:100%; }
-  .dot { position:absolute; width:18px; height:18px; margin:-9px; border-radius:50%; background:#ffcb6b; z-index:1; pointer-events:none; }
+  .dot { position:absolute; width:18px; height:18px; margin:-9px; border-radius:50%; background:#ffcb6b; z-index:3; cursor:move; }  /* above the handles, so it can always be grabbed */
 </style>
 </head>
 <body>
@@ -271,7 +271,7 @@ function releaseHeads() {
 }
 
 function saveWindow() {
-  editSeq++; savesPending++; winSaved = false; drawHeadPad();
+  venueChanged(); editSeq++; savesPending++; winSaved = false; drawHeadPad();
   send("/api/venue/window", win)
     .then(() => { winSaved = true; $("headMsg").textContent = ""; })
     .catch((e) => { $("headMsg").textContent = "Limits NOT saved: " + e.message; })
@@ -300,7 +300,7 @@ function drawLaser() {
 // changes are merged and sent at most every 100 ms, so a drag never drops another setting
 function setLaser(changes) {
   if (!laser) return;
-  editSeq++;
+  venueChanged(); editSeq++;
   Object.assign(laser, changes); Object.assign(laserChanges, changes);
   drawLaser();
   if (!laserTimer) laserTimer = setTimeout(flushLaser, 100);
@@ -323,10 +323,9 @@ function laserMove(ev) {
 }
 
 $("laserPad").onpointerdown = (ev) => {
-  if (laserDrag !== null || !laser) return;
+  if (laserDrag !== null || !laser || !isOn($("laserCross"), ev)) return;  // a stray tap must not move the beam
   ev.preventDefault(); laserDrag = ev.pointerId;
   $("laserPad").setPointerCapture(ev.pointerId);
-  laserMove(ev);
 };
 $("laserPad").onpointermove = (ev) => { if (ev.pointerId === laserDrag) laserMove(ev); };
 $("laserPad").onpointerup = $("laserPad").onpointercancel = $("laserPad").onlostpointercapture = (ev) => {
@@ -339,24 +338,29 @@ $("shapePrev").onclick = () => stepShape(-5);
 $("shapeNext").onclick = () => stepShape(5);
 
 // -- venues ----------------------------------------------------------------
-function showSave(text, ok) {
+let venueChanges = 0;
+function showSave(text, style) {
   $("saveMsg").textContent = text;
-  $("saveMsg").className = ok ? "good" : "bad";
+  $("saveMsg").className = style || "";
 }
+const showUnsaved = () => showSave("Changed: not saved to a venue yet", "warn");
+// "Saved" must never stay up once the set-up differs from what was saved
+function venueChanged() { venueChanges++; showUnsaved(); }
 
 async function saveVenue() {
   const name = $("venueName").value;
-  showSave("", true); flushLaser();
+  showSave(""); flushLaser();
   await queue;  // let edits still on their way arrive first
+  const sent = venueChanges;
   try {
     await send("/api/venues/save", { name });
-  } catch (e) { showSave("NOT saved: " + e.message, false); return; }
-  showSave("Saved \u2713", true);
+  } catch (e) { showSave("NOT saved: " + e.message, "bad"); return; }
+  if (sent === venueChanges) showSave("Saved \u2713", "good"); else showUnsaved();
   try { await loadVenueList(); $("venueList").value = name; } catch (e) { $("venueMsg").textContent = e.message; }
 }
 
 async function loadSelectedVenue() {
-  stopHead(); flushLaser(); showSave("", true);
+  stopHead(); flushLaser(); showSave("");
   editSeq++; savesPending++;
   try {
     await send("/api/venues/load", { name: $("venueList").value });
@@ -374,13 +378,20 @@ function padPoint(pad, ev, max) {
           Pads.toValue(ev.clientY - r.top - pad.clientTop, pad.clientHeight, max)];
 }
 
+// was the press on (or within a fingertip of) this marker?
+function isOn(el, ev) {
+  const r = el.getBoundingClientRect();
+  return Math.hypot(ev.clientX - r.x - r.width / 2, ev.clientY - r.y - r.height / 2) <= 28;
+}
+
 function headMove(ev) {
   const [pan, tilt] = padPoint($("headPad"), ev, 255);
-  if (drag.corner) {
-    const next = Pads.moveCorner(win, drag.corner, pan, tilt);
+  if (drag.grab) {
+    const { win: next, grab } = Pads.dragCorner(win, drag.grab, pan, tilt);
+    drag.grab = grab;
     if (JSON.stringify(next) !== JSON.stringify(win)) { win = next; drag.moved = true; }
   } else {
-    dot = { pan, tilt };
+    dot = { pan, tilt }; drag.moved = true;
     if (!dotTimer) dotTimer = setTimeout(flushDot, 80);
   }
   drawHeadPad();
@@ -389,16 +400,17 @@ function headMove(ev) {
 function headDragEnd(ev) {
   if (!drag || ev.pointerId !== drag.id) return;
   const ended = drag; drag = null; editSeq++;
-  if (!ended.corner) flushDot();
-  else if (ended.moved) saveWindow();
+  if (!ended.moved) return;  // a tap changes nothing
+  if (ended.grab) saveWindow(); else flushDot();
 }
 
 $("headPad").onpointerdown = (ev) => {
-  if (drag || !dot) return;
+  const corner = ev.target.dataset.corner;
+  if (drag || !dot || !(corner || isOn($("headDot"), ev))) return;  // empty pad: nothing moves
   ev.preventDefault(); stopTest(); editSeq++;
-  drag = { id: ev.pointerId, corner: ev.target.dataset.corner || null, moved: false };
+  const grab = corner ? Pads.grab(win, corner, ...padPoint($("headPad"), ev, 255)) : null;
+  drag = { id: ev.pointerId, grab, moved: false };
   $("headPad").setPointerCapture(ev.pointerId);
-  if (!drag.corner) headMove(ev);
 };
 $("headPad").onpointermove = (ev) => { if (drag && ev.pointerId === drag.id) headMove(ev); };
 $("headPad").onpointerup = $("headPad").onpointercancel = $("headPad").onlostpointercapture = headDragEnd;
@@ -412,11 +424,11 @@ $("done").onclick = releaseHeads;
 $("beam").onclick = () => { stopHead(); sendHead({ dimmer: 120, white: 255, pan: dot.pan, tilt: dot.tilt }).catch(headFailed); };
 $("testLimits").onclick = testLimits;
 $("exFixture").onchange = buildExplorer;
-$("invPan").onchange = () => post("/api/venue/invert", {fixture: $("setupHead").value, pan: $("invPan").checked}).then(refresh);
-$("invTilt").onchange = () => post("/api/venue/invert", {fixture: $("setupHead").value, tilt: $("invTilt").checked}).then(refresh);
+$("invPan").onchange = () => venueChanged() || post("/api/venue/invert", {fixture: $("setupHead").value, pan: $("invPan").checked}).then(refresh);
+$("invTilt").onchange = () => venueChanged() || post("/api/venue/invert", {fixture: $("setupHead").value, tilt: $("invTilt").checked}).then(refresh);
 $("setupHead").onchange = () => { stopHead(); resetDot(); drawHeadPad(); refresh(); };
 $("venueSave").onclick = saveVenue;
-$("venueName").oninput = () => showSave("", true);
+$("venueName").oninput = () => showSave("");
 $("venueLoad").onclick = loadSelectedVenue;
 
 refresh(); setInterval(refresh, 1000);
