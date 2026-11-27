@@ -1,4 +1,6 @@
 import dataclasses
+import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -107,54 +109,49 @@ def test_explorer_sets_and_clears_override(env):
     assert control.overrides() == {}
 
 
-def _edge(c, control, edge, fixture, channel, value):
-    control.set_override(fixture, channel, value)
-    return c.post("/api/venue/window", json={"edge": edge, "fixture": fixture})
+WIN = {"pan_min": 70, "pan_max": 180, "tilt_min": 40, "tilt_max": 90}
 
 
-def test_window_needs_all_four_edges_then_is_recorded(env):
-    control, store, _, c = env
-    _edge(c, control, "left", "head1", "pan", 180)
-    _edge(c, control, "right", "head1", "pan", 70)       # order doesn't matter
-    _edge(c, control, "bottom", "head1", "tilt", 40)
-    assert store.get().window is None                      # not all four yet
-    r = _edge(c, control, "top", "head1", "tilt", 90)
-    assert r.status_code == 200
+def test_window_set_whole_and_persisted(env):
+    _, store, _, c = env
+    r = c.post("/api/venue/window", json=WIN)
+    assert r.status_code == 200 and r.json()["window"] == WIN
     assert store.get().window == MovementWindow(70, 180, 40, 90)
 
 
-def test_zero_range_window_rejected(env):
-    control, store, _, c = env
-    for edge, ch, v in (("left", "pan", 100), ("right", "pan", 100), ("bottom", "tilt", 10), ("top", "tilt", 90)):
-        r = _edge(c, control, edge, "head1", ch, v)
-    assert r.status_code == 400 and store.get().window is None
-
-
-def test_window_edge_without_slider_move_is_400(env):
-    assert env[3].post("/api/venue/window", json={"edge": "left", "fixture": "head1"}).status_code == 400
-
-
-def test_window_edge_on_laser_rejected(env):
-    assert env[3].post("/api/venue/window", json={"edge": "left", "fixture": "laser"}).status_code == 400
-
-
-def test_centre_shifts_existing_window(env):
-    control, store, _, c = env
+@pytest.mark.parametrize("bad", [{"pan_min": 180}, {"pan_max": 256}, {"tilt_min": -1}, {"tilt_min": 90}])
+def test_window_invalid_rejected_and_old_kept(env, bad):
+    _, store, _, c = env
     store.update(CLUB)
-    control.set_override("head1", "pan", 100)
-    control.set_override("head1", "tilt", 100)
-    r = c.post("/api/venue/window", json={"edge": "centre", "fixture": "head1"})
-    assert r.status_code == 200
-    w = store.get().window
-    assert (w.pan_max - w.pan_min, w.tilt_max - w.tilt_min) == (128, 64)
-    assert abs((w.pan_min + w.pan_max) / 2 - 100) <= 1
+    assert c.post("/api/venue/window", json={**WIN, **bad}).status_code == 400
+    assert store.get().window == CLUB.window
 
 
-def test_centre_without_window_is_400(env):
+def test_window_does_not_arm_laser_or_touch_overrides(env):
     control, _, _, c = env
-    control.set_override("head1", "pan", 100)
-    control.set_override("head1", "tilt", 100)
-    assert c.post("/api/venue/window", json={"edge": "centre", "fixture": "head1"}).status_code == 400
+    control.set_override("head1", "pan", 5)
+    c.post("/api/venue/window", json=WIN)
+    assert control.laser_on is False and control.overrides() == {"head1": {"pan": 5}}
+
+
+def test_concurrent_venue_changes_are_not_lost(env, monkeypatch):
+    _, store, _, c = env
+    real = store.update
+
+    def slow(cfg):
+        time.sleep(0.05)
+        real(cfg)
+
+    monkeypatch.setattr(store, "update", slow)
+    calls = [("/api/venue/window", WIN), ("/api/venue/laser", {"h_pos": 90}),
+             ("/api/venue/invert", {"fixture": "head2", "pan": True})]
+    threads = [threading.Thread(target=c.post, args=(u,), kwargs={"json": b}) for u, b in calls]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    v = store.get()
+    assert v.window == MovementWindow(70, 180, 40, 90) and v.laser.h_pos == 90 and v.heads["head2"].invert_pan
 
 
 def test_invert_updates_store(env):

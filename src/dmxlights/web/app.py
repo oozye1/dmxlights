@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import dataclasses
 import re
+import threading
 import time
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Callable
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
@@ -36,8 +37,10 @@ class ExplorerBody(BaseModel):
 
 
 class WindowBody(BaseModel):
-    edge: Literal["left", "right", "top", "bottom", "centre"]
-    fixture: str
+    pan_min: int
+    pan_max: int
+    tilt_min: int
+    tilt_max: int
 
 
 class InvertBody(BaseModel):
@@ -73,15 +76,7 @@ def create_app(
     # blocks DNS-rebinding: a website cannot reach this API under its own hostname
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     venues_dir = Path(venues_dir)
-    edges: dict[str, int] = {}
-
-    def seed_edges() -> None:
-        edges.clear()
-        w = store.get().window
-        if w:
-            edges.update(left=w.pan_min, right=w.pan_max, bottom=w.tilt_min, top=w.tilt_max)
-
-    seed_edges()
+    venue_lock = threading.Lock()  # held across every read-modify-write of the active venue
 
     def fixture_or_404(name: str):
         try:
@@ -174,56 +169,31 @@ def create_app(
     # -- venue set-up ----------------------------------------------------------
     @app.post("/api/venue/window")
     def venue_window(body: WindowBody) -> dict:
-        head_or_error(body.fixture)
-        ov = control.overrides().get(body.fixture, {})
-        if body.edge == "centre":
-            w = store.get().window
-            if w is None:
-                raise HTTPException(400, "set all four edges before centring")
-            if "pan" not in ov or "tilt" not in ov:
-                raise HTTPException(400, "move the pan and tilt sliders first")
-            wp, wt = w.pan_max - w.pan_min, w.tilt_max - w.tilt_min
-            pan_min = max(0, min(255 - wp, round(ov["pan"] - wp / 2)))
-            tilt_min = max(0, min(255 - wt, round(ov["tilt"] - wt / 2)))
-            update_store(
-                dataclasses.replace(store.get(), window=MovementWindow(pan_min, pan_min + wp, tilt_min, tilt_min + wt))
-            )
-            seed_edges()
-        else:
-            channel = "pan" if body.edge in ("left", "right") else "tilt"
-            if channel not in ov:
-                raise HTTPException(400, f"move the {channel} slider first")
-            edges[body.edge] = ov[channel]
-            if len(edges) == 4:
-                window = MovementWindow(
-                    min(edges["left"], edges["right"]),
-                    max(edges["left"], edges["right"]),
-                    min(edges["bottom"], edges["top"]),
-                    max(edges["bottom"], edges["top"]),
-                )
-                update_store(dataclasses.replace(store.get(), window=window))
-        w = store.get().window
-        missing = [e for e in ("left", "right", "top", "bottom") if e not in edges]
-        return {"window": dataclasses.asdict(w) if w else None, "missing": missing}
+        window = MovementWindow(**body.model_dump())
+        with venue_lock:
+            update_store(dataclasses.replace(store.get(), window=window))
+        return {"window": dataclasses.asdict(window)}
 
     @app.post("/api/venue/invert")
     def venue_invert(body: InvertBody) -> dict:
         head_or_error(body.fixture)
-        venue = store.get()
-        heads = dict(venue.heads)
-        cur = heads.get(body.fixture, HeadConfig())
-        heads[body.fixture] = HeadConfig(
-            invert_pan=cur.invert_pan if body.pan is None else body.pan,
-            invert_tilt=cur.invert_tilt if body.tilt is None else body.tilt,
-        )
-        update_store(dataclasses.replace(venue, heads=heads))
+        with venue_lock:
+            venue = store.get()
+            heads = dict(venue.heads)
+            cur = heads.get(body.fixture, HeadConfig())
+            heads[body.fixture] = HeadConfig(
+                invert_pan=cur.invert_pan if body.pan is None else body.pan,
+                invert_tilt=cur.invert_tilt if body.tilt is None else body.tilt,
+            )
+            update_store(dataclasses.replace(venue, heads=heads))
         return {"ok": True}
 
     @app.post("/api/venue/laser")
     def venue_laser(body: LaserBody) -> dict:
-        venue = store.get()
         changes = {k: v for k, v in body.model_dump().items() if v is not None}
-        update_store(dataclasses.replace(venue, laser=dataclasses.replace(venue.laser, **changes)))
+        with venue_lock:
+            venue = store.get()
+            update_store(dataclasses.replace(venue, laser=dataclasses.replace(venue.laser, **changes)))
         return {"ok": True}
 
     # -- saved venues ----------------------------------------------------------
@@ -250,9 +220,9 @@ def create_app(
             cfg = load_venue(path)
         except VenueError as e:
             raise HTTPException(400, str(e)) from None
-        update_store(cfg)
+        with venue_lock:
+            update_store(cfg)
         control.clear_overrides()  # loading a venue never touches the laser switch
-        seed_edges()
         return {"ok": True}
 
     return app
