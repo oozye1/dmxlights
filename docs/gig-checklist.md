@@ -29,6 +29,17 @@ Start the app with `python -m dmxlights run` and open http://127.0.0.1:8765/ .
 
 Page-loss rule: if the control page is not open/polling for 5 seconds the laser switches off; the heads keep following the music.
 
+9. **Head effects.** With music playing, watch a few minutes: single colours, two-colour split, all four colours
+   together, and a chase, with the heads mirroring, crossing and circling. Strobe hits need "Strobe allowed".
+   *Pass:* both heads stay inside the box through every effect.
+10. **Laser dance.** Aim at a safe wall, hand on the power switch. Arm the laser, tick "Laser dance", play music.
+   Dance assumes a higher size value means a larger shape: check with the Size slider first.
+   *Pass:* no pattern, rotation or flip reaches below head height or outside the safe wall.
+
+11. **Par can.** Address 31. In Auto mode it runs its own sound-to-light mode (channel 6); Calm and Blackout turn it
+   off. Its flashing is not controlled by "Strobe allowed".
+   *Pass:* it reacts to the music, and goes dark in Calm and Blackout.
+
 ## Results
 
 Not yet run on real hardware.

@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PROFILES_DIR = Path(__file__).resolve().parents[2] / "profiles"
+
+def profiles_dir() -> Path:
+    if getattr(sys, "frozen", False):  # packaged .exe: unpacked beside the code
+        return Path(sys._MEIPASS) / "profiles"
+    return Path(__file__).resolve().parents[2] / "profiles"
 
 
 @dataclass(frozen=True)
@@ -28,4 +33,4 @@ def load_profile(path: Path) -> FixtureProfile:
 
 
 def builtin_profile(profile_id: str) -> FixtureProfile:
-    return load_profile(PROFILES_DIR / f"{profile_id}.json")
+    return load_profile(profiles_dir() / f"{profile_id}.json")

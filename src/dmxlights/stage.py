@@ -9,11 +9,16 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from .patch import Patch
-from .venue import HeadConfig, VenueConfig
+from .venue import HeadConfig, LaserSetup, VenueConfig
 
 LASER_ON_MODE = 96  # inside the laser's manual range (64-127)
 HEAD_PAN_SPEED = 128
 NO_WINDOW_POSE = (128, 128)
+# The par can's built-in sound-to-light mode (found with the channel explorer).
+PAR_SOUND_CHANNEL, PAR_SOUND_VALUE = "ch6", 255
+
+# The only laser channels dance mode may change. Mode, aim and dots always come from the set-up.
+_LASER_DANCE = ("pattern", "rotation", "h_flip", "v_flip", "size", "colour")
 
 # Per-channel upper limits for the laser while it is "on" (manual mode).
 _LASER_MAX = {
@@ -66,6 +71,8 @@ class OutputStage:
         blackout: bool,
         strobe_enabled: bool,
         overrides: Mapping[str, Mapping[str, int]],
+        dance: LaserSetup | None = None,
+        par_sound: bool = False,
     ) -> bytes:
         frame = bytearray(512)
         for pf in self._patch.fixtures:
@@ -74,8 +81,10 @@ class OutputStage:
             if kind == "head":
                 self._head(frame, base, pf, venue, heads, blackout, strobe_enabled, overrides)
             elif kind == "laser":
-                self._laser(frame, base, pf, venue, laser_on and not blackout)
+                self._laser(frame, base, pf, venue, laser_on and not blackout, dance)
             elif not blackout:
+                if par_sound and pf.name == "par":
+                    frame[base + pf.profile.offset(PAR_SOUND_CHANNEL)] = PAR_SOUND_VALUE
                 self._apply_overrides(frame, base, pf, overrides)
         return bytes(frame)
 
@@ -120,13 +129,18 @@ class OutputStage:
         return _byte(hi - span if invert else lo + span)
 
     # -- laser ---------------------------------------------------------------
-    def _laser(self, frame, base, pf, venue, on: bool):
+    def _laser(self, frame, base, pf, venue, on: bool, dance: LaserSetup | None):
         if not on:
             return  # every laser channel stays 0
         off = pf.profile.offset
         frame[base + off("mode")] = LASER_ON_MODE
         for ch, top in _LASER_MAX.items():
-            frame[base + off(ch)] = min(top, _byte(getattr(venue.laser, ch)))
+            value = getattr(venue.laser, ch)
+            if dance is not None and ch in _LASER_DANCE:
+                value = getattr(dance, ch)
+                if ch == "size":
+                    value = min(value, venue.laser.size)
+            frame[base + off(ch)] = min(top, _byte(value))
 
     # -- overrides (explorer / set-up sliders) -------------------------------
     @staticmethod

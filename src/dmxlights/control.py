@@ -16,6 +16,7 @@ class ControlState:
         self._blackout = False
         self._mode = "auto"
         self._strobe = False
+        self._dance = False  # laser dance: off at every start, never saved
         self._overrides: dict[str, dict[str, int]] = {}
         self._page_seen_at: float | None = None
 
@@ -39,6 +40,11 @@ class ControlState:
     def strobe_enabled(self) -> bool:
         with self._lock:
             return self._strobe
+
+    @property
+    def dance(self) -> bool:
+        with self._lock:
+            return self._dance
 
     # -- laser ---------------------------------------------------------------
     def set_laser(self, on: bool) -> bool:
@@ -73,6 +79,10 @@ class ControlState:
         with self._lock:
             self._strobe = bool(on)
 
+    def set_dance(self, on: bool) -> None:
+        with self._lock:
+            self._dance = bool(on)  # never touches the laser switch
+
     # -- overrides (explorer / set-up sliders) -------------------------------
     def set_override(self, fixture: str, channel: str, value: int) -> None:
         v = int(min(255, max(0, value)))
@@ -106,5 +116,6 @@ class ControlState:
                 "blackout": self._blackout,
                 "mode": self._mode,
                 "strobe_enabled": self._strobe,
+                "dance": self._dance,
                 "page_seen": self._page_seen_at is not None,
             }

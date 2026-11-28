@@ -58,6 +58,7 @@
       <button data-mode="auto" class="mode">Auto (music)</button>
       <button data-mode="calm" class="mode">Calm</button>
       <label><input type="checkbox" id="strobe"> Strobe allowed</label>
+      <label><input type="checkbox" id="dance"> Laser dance</label>
     </div>
     <div class="row"><span class="muted">Audio</span>
       <div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
@@ -148,6 +149,7 @@ function render(seq) {
   $("blackout").classList.toggle("on", s.blackout);
   document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === s.mode));
   $("strobe").checked = s.strobe_enabled;
+  $("dance").checked = s.dance;
   $("warning").textContent = s.warning || "";
   const ov = Object.keys(s.overrides || {});
   $("manual").textContent = ov.length ? "MANUAL CONTROL ACTIVE on " + ov.join(", ") + " - press Done to hand the heads back to the music." : "";
@@ -419,6 +421,7 @@ $("laser").onclick = () => post("/api/laser", {on: !state.laser_on}).then(refres
 $("blackout").onclick = () => post("/api/blackout", {on: !state.blackout}).then(refresh);
 document.querySelectorAll(".mode").forEach((b) => b.onclick = () => post("/api/mode", {mode: b.dataset.mode}).then(refresh));
 $("strobe").onchange = () => post("/api/strobe", {on: $("strobe").checked}).then(refresh);
+$("dance").onchange = () => post("/api/dance", {on: $("dance").checked}).then(refresh);
 $("exClear").onclick = releaseHeads;
 $("done").onclick = releaseHeads;
 $("beam").onclick = () => { stopHead(); sendHead({ dimmer: 120, white: 255, pan: dot.pan, tilt: dot.tilt }).catch(headFailed); };

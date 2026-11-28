@@ -151,3 +151,40 @@ def test_par_is_driven_only_by_the_explorer_and_goes_dark_in_blackout():
     assert (frame[30], frame[33]) == (200, 90)
     assert stage.render(default_venue(), {}, False, True, False, ov)[30:46] == bytes(16)
     assert stage.render(default_venue(), {}, False, False, False, {})[30:46] == bytes(16)
+
+
+# -- laser dance ---------------------------------------------------------------
+WILD = LaserSetup(pattern=100, size=63, colour=250, rotation=250, h_flip=200, v_flip=255, h_pos=1, v_pos=2, dots_lines=200)
+
+
+def test_dance_changes_only_animated_channels_and_keeps_limits():
+    f = OutputStage(default_patch()).render(VENUE, {}, True, False, False, {}, dance=WILD)
+    assert f[20] == LASER_ON_MODE
+    assert f[21] == 100 and f[28] == 127
+    assert (f[22], f[23], f[24]) == (127, 127, 127)
+    assert (f[25], f[26], f[29]) == (70, 80, 0)  # aim and dots come from the venue
+    assert f[27] == 10  # never larger than the set-up size
+
+
+def test_dance_cannot_turn_the_laser_on():
+    stage = OutputStage(default_patch())
+    assert stage.render(VENUE, {}, False, False, False, {}, dance=WILD)[20:30] == bytes(10)
+    assert stage.render(VENUE, {}, True, True, False, {}, dance=WILD)[20:30] == bytes(10)
+
+
+# -- par can sound mode --------------------------------------------------------
+def par(blackout=False, par_sound=True, overrides=None):
+    stage = OutputStage(default_patch())
+    return stage.render(VENUE, {}, False, blackout, False, overrides or {}, par_sound=par_sound)[30:46]
+
+
+def test_par_sound_mode_sets_only_channel_6():
+    assert par() == bytes(5) + b"\xff" + bytes(10)
+
+
+def test_par_sound_mode_off_in_blackout():
+    assert par(blackout=True) == bytes(16)
+
+
+def test_explorer_slider_wins_over_par_sound_mode():
+    assert par(overrides={"par": {"ch6": 0}})[5] == 0

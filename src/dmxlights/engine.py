@@ -6,6 +6,7 @@ import threading
 import time
 
 from .control import ControlState
+from .laser_dance import LaserDance
 from .looks import LookEngine
 from .patch import Patch
 from .sender import FrameBuffer
@@ -26,6 +27,7 @@ class Engine:
         self._hold_until: float | None = None
         self._window_seen = None
         self._errors = 0
+        self._dance = LaserDance()
 
     def tick(self, now: float, dt: float) -> None:
         self.control.check_page(now)
@@ -42,9 +44,15 @@ class Engine:
         heads = self.look.step(feats, dt, self.control.mode)
         if now < self._hold_until:  # dark while the heads travel to their pose
             heads = {k: dataclasses.replace(v, dimmer=0.0, strobe=0.0) for k, v in heads.items()}
+        dance = None
+        if self.control.dance:
+            dance = self._dance.step(feats, dt, self.control.mode, venue.laser)
+        else:
+            self._dance.reset()
         frame = self.stage.render(
             venue, heads, self.control.laser_on, self.control.blackout,
-            self.control.strobe_enabled, self.control.overrides(),
+            self.control.strobe_enabled, self.control.overrides(), dance=dance,
+            par_sound=self.control.mode == "auto",
         )
         self.buf.write(frame, now)
         self.buf.ack_reconnects(self._reconnects_seen)

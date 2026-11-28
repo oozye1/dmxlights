@@ -43,3 +43,6 @@ Calm mode: slow rotation only. No audio: the still set-up shape.
 
 ## Left to the builder
 Sweep speeds and the exact pattern and colour values, tuned on the real laser.
+
+## Status
+Approved and built on 2026-11-27. Not yet tested on the real laser.

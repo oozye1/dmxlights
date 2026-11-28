@@ -90,3 +90,46 @@ def test_engine_audio_never_touches_laser(tmp_path):
         audio.feats = AudioFeatures(rng.random(), rng.random(), rng.random(), rng.random(), rng.random() < 0.3)
         eng.tick(k * DT, DT)
         assert buf.read()[0][20:30] == bytes(10)
+
+
+def test_engine_dance_moves_the_shape_but_not_the_aim(tmp_path):
+    eng, control, buf, _ = make(tmp_path, feats=LOUD)
+    control.set_laser(True)
+    control.set_dance(True)
+    seen = set()
+    for k in range(120):
+        eng.tick(k * DT, DT)
+        f = buf.read()[0]
+        seen.add(f[22])
+        assert (f[20], f[25], f[26]) == (96, 64, 64)
+    assert len(seen) > 10
+
+
+def test_engine_dance_off_returns_to_the_still_shape(tmp_path):
+    eng, control, buf, _ = make(tmp_path, feats=LOUD)
+    control.set_laser(True)
+    eng.tick(0, DT)
+    still = buf.read()[0][20:30]
+    control.set_dance(True)
+    for k in range(1, 60):
+        eng.tick(k * DT, DT)
+    control.set_dance(False)
+    eng.tick(3, DT)
+    assert buf.read()[0][20:30] == still
+
+
+def test_engine_dance_never_arms_the_laser(tmp_path):
+    eng, control, buf, _ = make(tmp_path, feats=LOUD)
+    control.set_dance(True)
+    for k in range(60):
+        eng.tick(k * DT, DT)
+        assert buf.read()[0][20:30] == bytes(10)
+
+
+def test_engine_runs_par_sound_mode_in_auto_only(tmp_path):
+    eng, control, buf, _ = make(tmp_path, feats=LOUD)
+    eng.tick(0, DT)
+    assert buf.read()[0][35] == 255
+    control.set_mode("calm")
+    eng.tick(DT, DT)
+    assert buf.read()[0][35] == 0

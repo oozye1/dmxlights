@@ -152,6 +152,11 @@ def create_app(
         control.set_strobe(body.on)
         return control.snapshot()
 
+    @app.post("/api/dance")
+    def dance(body: OnBody) -> dict:
+        control.set_dance(body.on)
+        return control.snapshot()
+
     # -- channel explorer ------------------------------------------------------
     @app.post("/api/explorer")
     def explorer(body: ExplorerBody) -> dict:

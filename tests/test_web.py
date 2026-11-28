@@ -231,3 +231,12 @@ def test_index_has_laser_pad_and_save_message(env):
     for marker in ('id="laserPad"', 'id="laserSize"', 'id="shapePrev"', 'id="shapeNext"', 'id="saveMsg"'):
         assert marker in html
     assert "laserApply" not in html
+
+
+def test_dance_switch(env):
+    c = env[3]
+    assert c.get("/api/state").json()["dance"] is False
+    c.post("/api/dance", json={"on": True})
+    s = c.get("/api/state").json()
+    assert s["dance"] is True and s["laser_on"] is False
+    assert 'id="dance"' in c.get("/").text

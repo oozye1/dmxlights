@@ -113,3 +113,29 @@ def test_monitor_survives_factory_exception():
     clock.t = 3
     m.step()
     assert m.latest(now=3) is None
+
+
+def test_beat_is_reported_exactly_once_even_if_later_blocks_arrive_first():
+    import numpy as np
+
+    from dmxlights.audio import AudioFeatures, AudioMonitor
+
+    class Source:
+        sample_rate = 48000
+
+        def read_block(self):
+            return np.zeros(1024, dtype=np.float32)
+
+    class Scripted:
+        beats = [True, False]
+
+        def process(self, block):
+            return AudioFeatures(0.1, 0.1, 0.1, 0.1, self.beats.pop(0))
+
+    mon = AudioMonitor(Source, clock=lambda: 0.0)
+    mon.step()
+    mon._analyzer = Scripted()
+    mon.step()  # beat
+    mon.step()  # arrives before the engine reads
+    assert mon.latest(0.0).beat is True
+    assert mon.latest(0.0).beat is False

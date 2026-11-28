@@ -1,6 +1,7 @@
 """Audio capture (WASAPI loopback) and analysis into bass / mid / high / beat."""
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 from dataclasses import dataclass
@@ -164,6 +165,7 @@ class AudioMonitor:
         self._lock = threading.Lock()
         self._features: AudioFeatures | None = None
         self._features_at: float | None = None
+        self._beat_pending = False  # held until read: blocks arrive faster than the engine ticks
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -200,6 +202,7 @@ class AudioMonitor:
         feats = self._analyzer.process(block)
         with self._lock:
             self._features, self._features_at = feats, self._clock()
+            self._beat_pending = self._beat_pending or feats.beat
         return True
 
     def latest(self, now: float) -> AudioFeatures | None:
@@ -207,8 +210,10 @@ class AudioMonitor:
             if self._features is None or self._features_at is None:
                 return None
             if now - self._features_at > self._stale_after:
+                self._beat_pending = False
                 return None
-            return self._features
+            beat, self._beat_pending = self._beat_pending, False
+            return dataclasses.replace(self._features, beat=beat)
 
     def _run(self) -> None:
         while not self._stop.is_set():
