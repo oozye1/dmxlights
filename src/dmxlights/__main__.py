@@ -38,7 +38,7 @@ def _run(audio_device: str | None, port: int) -> int:
     import threading
     from pathlib import Path
 
-    from .audio import AudioMonitor, LoopbackSource
+    from .audio import AudioChoice, AudioMonitor, LoopbackSource, list_loopback_devices
     from .control import ControlState
     from .engine import Engine
     from .looks import LookEngine
@@ -53,7 +53,9 @@ def _run(audio_device: str | None, port: int) -> int:
     store = VenueStore(data_dir / "active_venue.json")
     control = ControlState()
     buf = FrameBuffer()
-    audio = AudioMonitor(lambda: LoopbackSource(audio_device))
+    choice = AudioChoice(data_dir / "audio.json", list_loopback_devices, override=audio_device)
+    audio = AudioMonitor(lambda: LoopbackSource(choice.selected))
+    choice.on_change = audio.switch
     engine = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(), buf)
 
     stop_proc = multiprocessing.Event()
@@ -72,7 +74,7 @@ def _run(audio_device: str | None, port: int) -> int:
             ),
         }
 
-    app = create_app(control, store, patch, data_dir / "venues", status)
+    app = create_app(control, store, patch, data_dir / "venues", status, audio=choice)
     sender.start()
     audio.start()
     thread = threading.Thread(target=engine.run, args=(stop,), name="engine", daemon=True)

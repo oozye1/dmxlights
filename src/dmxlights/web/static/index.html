@@ -63,6 +63,8 @@
     <div class="row"><span class="muted">Audio</span>
       <div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
       <span id="audioText" class="muted"></span></div>
+    <div class="row"><label>Audio source <select id="audioDevice"></select></label>
+      <span id="audioMsg" class="muted">Pick what your DJ software plays through, then play a track.</span></div>
     <div id="warning" class="warn"></div>
     <div id="manual" class="bad"></div>
   </section>
@@ -155,7 +157,7 @@ function render(seq) {
   $("manual").textContent = ov.length ? "MANUAL CONTROL ACTIVE on " + ov.join(", ") + " - press Done to hand the heads back to the music." : "";
   const a = s.audio;
   for (const [id, k] of [["mBass","bass"],["mMid","mid"],["mHigh","high"]]) $(id).style.height = a ? Math.round(Math.min(1, a[k]) * 44) + "px" : "2px";
-  $("audioText").textContent = a ? "listening" : "no audio (heads run the calm look)";
+  $("audioText").textContent = a ? "listening" : "no sound from this source (heads run the calm look)";
   if (!builtFixtures) buildFixtureUi();
   const head = $("setupHead").value, hc = s.venue.heads[head] || {};
   if (document.activeElement !== $("invPan")) $("invPan").checked = !!hc.invert_pan;
@@ -178,7 +180,26 @@ function buildFixtureUi() {
     i.oninput = () => { if (i.value !== "") setLaser({ [name]: Number(i.value) }); };  // an empty box is not a 0
     l.append(i); lf.append(l);
   }
-  buildExplorer(); loadVenueList();
+  buildExplorer(); loadVenueList(); loadAudioDevices();
+}
+
+async function loadAudioDevices() {
+  const sel = $("audioDevice");
+  try {
+    const { devices, selected } = await api("/api/audio/devices");
+    const label = (d) => d.replace(" [Loopback]", "");
+    sel.textContent = "";
+    sel.add(new Option("Windows default output", ""));
+    devices.forEach((d) => sel.add(new Option(label(d), d)));
+    if (selected && !devices.includes(selected)) sel.add(new Option(label(selected) + " (not connected)", selected));
+    sel.value = selected || "";
+  } catch (e) { $("audioMsg").textContent = "Could not list audio devices: " + e.message; }
+}
+
+function chooseAudioDevice() {
+  post("/api/audio/device", {device: $("audioDevice").value || null})
+    .then(() => { $("audioMsg").textContent = "Saved. Play a track: the meter should move."; refresh(); })
+    .catch((e) => { $("audioMsg").textContent = "NOT changed: " + e.message; loadAudioDevices(); });
 }
 
 function buildExplorer() {
@@ -422,6 +443,7 @@ $("blackout").onclick = () => post("/api/blackout", {on: !state.blackout}).then(
 document.querySelectorAll(".mode").forEach((b) => b.onclick = () => post("/api/mode", {mode: b.dataset.mode}).then(refresh));
 $("strobe").onchange = () => post("/api/strobe", {on: $("strobe").checked}).then(refresh);
 $("dance").onchange = () => post("/api/dance", {on: $("dance").checked}).then(refresh);
+$("audioDevice").onchange = chooseAudioDevice;
 $("exClear").onclick = releaseHeads;
 $("done").onclick = releaseHeads;
 $("beam").onclick = () => { stopHead(); sendHead({ dimmer: 120, white: 255, pan: dot.pan, tilt: dot.tilt }).catch(headFailed); };

@@ -21,14 +21,9 @@ Start the app with `python -m dmxlights run` and open http://127.0.0.1:8765/ .
    *Pass:* recorded. The power switch remains the cutoff regardless of the result.
 7. **Laser start-up test.** Restart the app, replug the adapter, kill the process.
    *Pass:* the laser is off each time (laser channel 1 = 0).
-8. **Audio.** Play a track in the DJ software to the USB audio device and open the page.
-   *Pass:* the audio meter moves with the music. If it does not, switch the DJ software to WASAPI shared output
-   (ASIO exclusive mode cannot be captured). Pick the device with `python -m dmxlights devices` then
-   `python -m dmxlights run --audio-device "<part of name>"`.
-   Note: WASAPI loopback delivers nothing while the device is silent, so "no audio" in silence is normal.
-
-Page-loss rule: if the control page is not open/polling for 5 seconds the laser switches off; the heads keep following the music.
-
+8. **Audio.** Plug in the DJ sound device, start the app, and pick it under "Audio source" on the page. Play a track.
+   *Pass:* the audio meter moves with the music. The choice is remembered. Plug devices in before starting the app.
+   (WASAPI loopback delivers nothing while the device is silent, so "no sound" in silence is normal.)
 9. **Head effects.** With music playing, watch a few minutes: single colours, two-colour split, all four colours
    together, and a chase, with the heads mirroring, crossing and circling. Strobe hits need "Strobe allowed".
    *Pass:* both heads stay inside the box through every effect.

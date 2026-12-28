@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, Response
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
+from ..audio import AudioChoice
 from ..control import ControlState
 from ..patch import Patch
 from ..venue import HeadConfig, MovementWindow, VenueError, VenueStore, load_venue, save_venue
@@ -61,6 +62,10 @@ class LaserBody(BaseModel):
     dots_lines: int | None = None
 
 
+class DeviceBody(BaseModel):
+    device: str | None = None
+
+
 class NameBody(BaseModel):
     name: str
 
@@ -71,6 +76,7 @@ def create_app(
     patch: Patch,
     venues_dir: Path,
     status: Callable[[], dict],
+    audio: AudioChoice | None = None,
 ) -> FastAPI:
     app = FastAPI(title="dmxlights")
     # blocks DNS-rebinding: a website cannot reach this API under its own hostname
@@ -156,6 +162,23 @@ def create_app(
     def dance(body: OnBody) -> dict:
         control.set_dance(body.on)
         return control.snapshot()
+
+    # -- audio source ----------------------------------------------------------
+    @app.get("/api/audio/devices")
+    def audio_devices() -> dict:
+        if audio is None:
+            return {"devices": [], "selected": None}
+        return {"devices": audio.devices(), "selected": audio.selected}
+
+    @app.post("/api/audio/device")
+    def audio_device(body: DeviceBody) -> dict:
+        if audio is None:
+            raise HTTPException(404, "audio selection is not available")
+        try:
+            audio.select(body.device)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        return {"selected": audio.selected}
 
     # -- channel explorer ------------------------------------------------------
     @app.post("/api/explorer")

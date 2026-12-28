@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Protocol
 
 import numpy as np
@@ -74,16 +76,71 @@ class AudioSource(Protocol):
     def read_block(self) -> np.ndarray | None: ...
 
 
+_PA_LOCK = threading.Lock()  # PortAudio start-up and shut-down are not thread-safe
+REOPEN_AFTER_SILENCE = 5.0
+
+
+def read_available(stream, frames: int, timeout: float = 0.1) -> bytes:
+    """One block if it arrives within `timeout`, else b"". A silent loopback never delivers,
+    so a plain read would hang and the DJ could not switch away from it."""
+    deadline = time.monotonic() + timeout
+    while stream.get_read_available() < frames:
+        if time.monotonic() >= deadline:
+            return b""
+        time.sleep(0.003)
+    return stream.read(frames, exception_on_overflow=False)
+
+
+class AudioChoice:
+    """Which output to listen to. None means the Windows default. Remembered between runs."""
+
+    def __init__(self, path: Path, lister: Callable[[], list[str]], override: str | None = None):
+        self._path = Path(path)
+        self._lister = lister
+        self._lock = threading.Lock()
+        self.on_change: Callable[[], None] | None = None
+        self._selected = override or self._load()
+
+    def _load(self) -> str | None:
+        try:
+            device = json.loads(self._path.read_text(encoding="utf-8"))["device"]
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        return device if isinstance(device, str) and device else None
+
+    @property
+    def selected(self) -> str | None:
+        with self._lock:
+            return self._selected
+
+    def devices(self) -> list[str]:
+        return self._lister()
+
+    def select(self, device: str | None) -> None:
+        if device is not None and device not in self.devices():
+            raise ValueError(f"no audio device named {device!r}")
+        with self._lock:
+            self._selected = device
+            try:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+                self._path.write_text(json.dumps({"device": device}), encoding="utf-8")
+            except OSError:
+                pass  # still switch for tonight, even if it cannot be remembered
+        if self.on_change:
+            self.on_change()
+
+
 def list_loopback_devices() -> list[str]:
     try:
         import pyaudiowpatch as pyaudio
     except Exception:
         return []
-    pa = pyaudio.PyAudio()
-    try:
-        return [d["name"] for d in pa.get_loopback_device_info_generator()]
-    finally:
-        pa.terminate()
+    with _PA_LOCK:
+        pa = pyaudio.PyAudio()
+        try:
+            return [d["name"] for d in pa.get_loopback_device_info_generator()]
+        finally:
+            pa.terminate()
 
 
 class LoopbackSource:
@@ -92,7 +149,8 @@ class LoopbackSource:
     def __init__(self, device_name: str | None = None, block: int = 1024):
         import pyaudiowpatch as pyaudio
 
-        self._pa = pyaudio.PyAudio()
+        with _PA_LOCK:
+            self._pa = pyaudio.PyAudio()
         try:
             dev = self._find(pyaudio, device_name)
             self.sample_rate = int(dev["defaultSampleRate"])
@@ -107,7 +165,8 @@ class LoopbackSource:
                 frames_per_buffer=block,
             )
         except Exception:
-            self._pa.terminate()
+            with _PA_LOCK:
+                self._pa.terminate()
             raise
 
     def _find(self, pyaudio, device_name):
@@ -129,7 +188,7 @@ class LoopbackSource:
 
     def read_block(self) -> np.ndarray | None:
         try:
-            raw = self._stream.read(self._block, exception_on_overflow=False)
+            raw = read_available(self._stream, self._block)
         except Exception:
             return None
         data = np.frombuffer(raw, dtype=np.float32)
@@ -142,7 +201,8 @@ class LoopbackSource:
             self._stream.stop_stream()
             self._stream.close()
         finally:
-            self._pa.terminate()
+            with _PA_LOCK:
+                self._pa.terminate()
 
 
 class AudioMonitor:
@@ -168,6 +228,8 @@ class AudioMonitor:
         self._beat_pending = False  # held until read: blocks arrive faster than the engine ticks
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._switch = False
+        self._heard_at = 0.0
 
     def _drop_source(self) -> None:
         src, self._source, self._analyzer = self._source, None, None
@@ -178,8 +240,19 @@ class AudioMonitor:
             except Exception:
                 pass
 
+    def switch(self) -> None:
+        """Reopen with the factory's current device (safe to call from any thread)."""
+        with self._lock:
+            self._switch = True
+            self._features, self._features_at, self._beat_pending = None, None, False
+
     def step(self) -> bool:
         """One iteration; returns True if a block was processed."""
+        with self._lock:
+            switching, self._switch = self._switch, False
+        if switching:
+            self._drop_source()
+            self._last_attempt = None
         if self._source is None:
             now = self._clock()
             if self._last_attempt is not None and now - self._last_attempt < self._retry_every:
@@ -188,6 +261,7 @@ class AudioMonitor:
             try:
                 self._source = self._factory()
                 self._analyzer = Analyzer(self._source.sample_rate)
+                self._heard_at = now
             except Exception:
                 self._source = None
                 self._analyzer = None
@@ -199,8 +273,16 @@ class AudioMonitor:
         if block is None:
             self._drop_source()
             return False
+        if len(block) == 0:  # nothing playing
+            if self._clock() - self._heard_at > REOPEN_AFTER_SILENCE:
+                self._drop_source()
+                self._last_attempt = None
+            return False
+        self._heard_at = self._clock()
         feats = self._analyzer.process(block)
         with self._lock:
+            if self._switch:
+                return False  # this block came from the device just switched away from
             self._features, self._features_at = feats, self._clock()
             self._beat_pending = self._beat_pending or feats.beat
         return True
