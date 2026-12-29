@@ -263,3 +263,12 @@ def test_laser_monitor_and_simulation_flag(env, tmp_path):
     m = c.get("/api/laser/monitor").json()
     assert m["emitting"] is False and len(m["channels"]) == 10
     assert c.get("/api/state").json()["simulated"] is True
+
+
+def test_levels_feed_does_not_count_as_the_page_being_alive(tmp_path):
+    control = ControlState()
+    app = create_app(control, VenueStore(tmp_path / "c.json"), default_patch(), tmp_path, dict,
+                     levels=lambda: {"audio": [0.1, 0.2, 0.3], "beats": 7})
+    c = TestClient(app, base_url="http://127.0.0.1")
+    assert c.get("/api/levels").json() == {"audio": [0.1, 0.2, 0.3], "beats": 7}
+    assert control.snapshot()["page_seen"] is False

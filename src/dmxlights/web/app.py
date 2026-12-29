@@ -89,6 +89,7 @@ def create_app(
     status: Callable[[], dict],
     audio: AudioChoice | None = None,
     monitor: Callable[[], dict] | None = None,
+    levels: Callable[[], dict] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="dmxlights")
     # blocks DNS-rebinding: a website cannot reach this API under its own hostname
@@ -146,6 +147,11 @@ def create_app(
                 for f in patch.fixtures
             ],
         }
+
+    @app.get("/api/levels")
+    def audio_levels() -> dict:
+        """Small and fast, for the audio bars. Not a sign of life: only /api/state keeps the laser armed."""
+        return levels() if levels else {"audio": None, "beats": 0}
 
     @app.get("/api/laser/monitor")
     def laser_monitor() -> dict:

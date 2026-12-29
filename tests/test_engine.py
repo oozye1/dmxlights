@@ -152,3 +152,12 @@ def test_engine_feeds_the_follower_and_survives_its_faults(tmp_path):
         eng.tick(k * DT + 3, DT)
         assert buf.read()[0][3] > 0  # lights unaffected
     assert len(seen) == 5 and eng.warning() is None
+
+
+def test_engine_counts_beats_for_the_page(tmp_path):
+    eng, _, _, audio = make(tmp_path, feats=LOUD)
+    eng.tick(0, DT)
+    eng.tick(DT, DT)
+    audio.feats = None
+    eng.tick(2 * DT, DT)
+    assert eng.beats == 2

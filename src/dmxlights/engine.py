@@ -24,6 +24,7 @@ class Engine:
         self.stage, self.audio, self.look, self.buf = stage, audio, look, buf
         self._reconnects_seen = buf.reconnects
         self.last_features = None
+        self.beats = 0  # beats heard so far, for the page's beat light
         self._hold_until: float | None = None
         self._window_seen = None
         self._errors = 0
@@ -43,6 +44,7 @@ class Engine:
             self._window_seen = venue.window
         feats = self.audio.latest(now)
         self.last_features = feats
+        self.beats += feats is not None and feats.beat
         bpm = None
         if self.follower is not None:
             try:

@@ -19,8 +19,9 @@
   #laser.on { background: var(--danger); border-color: var(--danger); color: white; }
   #blackout.on { background: #fff; color:#000; }
   .warn { color:#ffcb6b; } .bad { color: var(--danger); } .good { color: var(--ok); }
-  .meter { display:flex; gap:8px; align-items:flex-end; height:44px; }
-  .meter div { width:26px; background: var(--accent); min-height:2px; border-radius:3px 3px 0 0; transition: height .1s; }
+  .meter { display:flex; gap:8px; align-items:flex-end; height:90px; }
+  #beatDot { width:26px; height:26px; border-radius:50%; background:#ffcb6b; opacity:.12; }
+  .meter div { width:26px; background: var(--accent); min-height:2px; border-radius:3px 3px 0 0; }
   label { display:inline-flex; gap:6px; align-items:center; }
   input[type=range] { width: 220px; } input[type=number] { width: 72px; background:#0e1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px; }
   input[type=text], select { background:#0e1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
@@ -64,6 +65,7 @@
     </div>
     <div class="row"><span class="muted">Audio</span>
       <div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
+      <div id="beatDot" title="flashes on every beat the lights hear"></div>
       <span id="audioText" class="muted"></span></div>
     <div class="row"><span class="muted">Now playing</span><span id="track" class="muted">nothing detected</span></div>
     <div class="row"><label>Audio source <select id="audioDevice"></select></label>
@@ -187,7 +189,6 @@ function render(seq) {
   const ov = Object.keys(s.overrides || {});
   $("manual").textContent = ov.length ? "MANUAL CONTROL ACTIVE on " + ov.join(", ") + " - press Done to hand the heads back to the music." : "";
   const a = s.audio;
-  for (const [id, k] of [["mBass","bass"],["mMid","mid"],["mHigh","high"]]) $(id).style.height = a ? Math.round(Math.min(1, a[k]) * 44) + "px" : "2px";
   $("audioText").textContent = a ? "listening (level x" + (a.gain || 1).toFixed(a.gain < 10 ? 1 : 0) + ")" : "no sound from this source (heads run the calm look)";
   if (!builtFixtures) buildFixtureUi();
   const head = $("setupHead").value, hc = s.venue.heads[head] || {};
@@ -504,6 +505,21 @@ $("setupHead").onchange = () => { stopHead(); resetDot(); drawHeadPad(); refresh
 $("venueSave").onclick = saveVenue;
 $("venueName").oninput = () => showSave("");
 $("venueLoad").onclick = loadSelectedVenue;
+
+// The audio bars have their own fast feed: about 25 looks a second, never two at once.
+let beatsSeen = null, beatGlow = 0;
+async function drawLevels() {
+  let wait = 40;
+  try {
+    const { audio, beats } = await api("/api/levels");
+    ["mBass", "mMid", "mHigh"].forEach((id, i) => { $(id).style.height = (audio ? Math.max(2, Math.round(Math.sqrt(Math.min(1, audio[i])) * 90)) : 2) + "px"; });
+    beatGlow = beatsSeen !== null && beats !== beatsSeen ? 1 : beatGlow * 0.75;
+    beatsSeen = beats;
+    $("beatDot").style.opacity = Math.max(0.12, beatGlow);
+  } catch (e) { wait = 1000; }
+  setTimeout(drawLevels, wait);
+}
+drawLevels();
 
 refresh(); setInterval(refresh, 1000);
 </script>

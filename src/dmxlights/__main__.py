@@ -94,7 +94,11 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
     def monitor() -> dict:
         return laser.decode(frame_for_wire(buf, time.monotonic(), patch.channels_used))
 
-    app = create_app(control, store, patch, data_dir / "venues", status, audio=choice, monitor=monitor)
+    def levels() -> dict:
+        f = engine.last_features
+        return {"audio": None if f is None else [f.bass, f.mid, f.high], "beats": engine.beats}
+
+    app = create_app(control, store, patch, data_dir / "venues", status, audio=choice, monitor=monitor, levels=levels)
     sender.start()
     audio.start()
     thread = threading.Thread(target=engine.run, args=(stop,), name="engine", daemon=True)
