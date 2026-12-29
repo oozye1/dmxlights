@@ -16,6 +16,9 @@ STROBE_HZ = 3.5  # flashes a second: event-safety guidance is 4 at most, and fra
 _NO_BUILTIN = {"head": None, "laser": None, "laser_programme": 0}
 
 
+TEST_SECONDS = 3.0  # "Test" on the page: one light blinks white, slowly, for this long
+
+
 class ControlState:
     def __init__(self):
         self._lock = threading.Lock()
@@ -30,6 +33,7 @@ class ControlState:
         self._builtin = dict(_NO_BUILTIN)  # the devices' own modes: off at every start, never saved
         self._overrides: dict[str, dict[str, int]] = {}
         self._no_strobe: set[str] = set()  # lights that never strobe, even when strobe is allowed; never saved
+        self._test: tuple[str, float] | None = None  # (light, start)
         self._off: set[str] = set()  # lights switched off by hand: all on at every start, never saved
         self._page_seen_at: float | None = None
 
@@ -79,6 +83,7 @@ class ControlState:
     def engage_blackout(self) -> None:
         with self._lock:
             self._blackout = True
+            self._test = None
             self._strobe_from = None
             self._laser_on = False
             self._sweep = None
@@ -177,6 +182,21 @@ class ControlState:
     def no_strobe(self) -> frozenset[str]:
         with self._lock:
             return frozenset(self._no_strobe)
+
+    def test_light(self, name: str, now: float) -> bool:
+        with self._lock:
+            if self._blackout or name in self._off:
+                return False
+            self._test = (name, now)
+            return True
+
+    def test_flash(self, now: float) -> tuple[str, bool] | None:
+        """The light being tested and whether it is lit just now: once a second, half on."""
+        with self._lock:
+            if self._test is None or not 0 <= now - self._test[1] < TEST_SECONDS:
+                self._test = None
+                return None
+            return self._test[0], (now - self._test[1]) % 1.0 < 0.5
 
     @property
     def off(self) -> frozenset[str]:

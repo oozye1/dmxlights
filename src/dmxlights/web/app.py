@@ -71,6 +71,10 @@ class FixtureBody(BaseModel):
     on: bool
 
 
+class FixtureNameBody(BaseModel):
+    fixture: str
+
+
 class SweepBody(BaseModel):
     mode: str | None = None
 
@@ -144,12 +148,13 @@ def create_app(
             "audio": st.get("audio"),
             "track": st.get("track"),
             "strobe_wait": control.strobe_wait(time.monotonic()),
+            "adapter": bool(st.get("adapter")),
             "simulated": bool(st.get("simulated")),
             "adapter_reconnects": st.get("adapter_reconnects", 0),
             "warning": st.get("warning") or store.warning,
             "overrides": control.overrides(),
             "fixtures": [
-                {"name": f.name, "kind": f.profile.kind, "channels": list(f.profile.channels)}
+                {"name": f.name, "kind": f.profile.kind, "address": f.address, "channels": list(f.profile.channels)}
                 for f in patch.fixtures
             ],
         }
@@ -157,7 +162,7 @@ def create_app(
     @app.get("/api/levels")
     def audio_levels() -> dict:
         """Small and fast, for the audio bars. Not a sign of life: only /api/state keeps the laser armed."""
-        return levels() if levels else {"audio": None, "beats": 0}
+        return levels() if levels else {"audio": None, "beats": 0, "lights": {}}
 
     @app.get("/api/laser/monitor")
     def laser_monitor() -> dict:
@@ -211,6 +216,14 @@ def create_app(
         elif not control.fire_strobe(now):
             raise HTTPException(409, "strobe is not allowed yet")
         return {"wait": control.strobe_wait(now)}
+
+    @app.post("/api/fixture/test")
+    def fixture_test(body: FixtureNameBody) -> dict:
+        if fixture_or_404(body.fixture).profile.kind not in ("head", "par"):
+            raise HTTPException(400, f"{body.fixture} cannot be tested from here")
+        if not control.test_light(body.fixture, time.monotonic()):
+            raise HTTPException(409, "switch the light on and release blackout first")
+        return {"ok": True}
 
     @app.post("/api/fixture/strobe")
     def fixture_strobe(body: FixtureBody) -> dict:

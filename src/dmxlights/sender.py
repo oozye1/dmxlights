@@ -115,6 +115,7 @@ class FrameBuffer:
         self._heartbeat = multiprocessing.RawValue("d", float("-inf"))
         self._reconnects = multiprocessing.RawValue("i", 0)
         self._acked = multiprocessing.RawValue("i", 0)
+        self._connected = multiprocessing.RawValue("i", 0)
 
     def write(self, frame: bytes, now: float) -> None:
         n = min(len(frame), 512)
@@ -123,6 +124,14 @@ class FrameBuffer:
 
     def read(self) -> tuple[bytes, float]:
         return bytes(self._data), self._heartbeat.value
+
+    @property
+    def connected(self) -> bool:
+        """Whether the sender has a working DMX adapter right now."""
+        return bool(self._connected.value)
+
+    def set_connected(self, on: bool) -> None:
+        self._connected.value = int(on)
 
     @property
     def reconnects(self) -> int:
@@ -170,6 +179,7 @@ def run_sender(
                     candidate.open()
                     candidate.send(zeros)  # always start dark
                     driver = candidate
+                    buf.set_connected(True)
                     if had_failure:
                         buf.note_reconnect()
                         had_failure = False
@@ -181,6 +191,7 @@ def run_sender(
                 driver.send(frame_for_wire(buf, clock(), channels_used))
             except Exception:
                 had_failure = True
+                buf.set_connected(False)
                 try:
                     driver.close()
                 except Exception:
@@ -190,6 +201,7 @@ def run_sender(
                 continue
             sleep(max(0.0, period - (clock() - started)))
     finally:
+        buf.set_connected(False)
         if driver is not None:
             try:
                 driver.send(zeros)

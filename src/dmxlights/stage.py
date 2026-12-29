@@ -84,6 +84,7 @@ class OutputStage:
         off: frozenset[str] = frozenset(),
         no_strobe: frozenset[str] = frozenset(),
         flash: bool | None = None,
+        test: tuple[str, bool] | None = None,
     ) -> bytes:
         builtin = builtin or {}
         frame = bytearray(512)
@@ -107,15 +108,16 @@ class OutputStage:
                     frame[base + pf.profile.offset(PAR_SOUND_CHANNEL)] = PAR_SOUND_VALUE
                 self._apply_overrides(frame, base, pf, overrides)
             if flash is not None and may_strobe and not dark and kind in ("head", "par"):
-                self._flash(frame, base, pf, venue, builtin, flash)
+                if kind == "par" or (venue.window is not None and not builtin.get("head")):
+                    self._flash(frame, base, pf, flash)
+            if test is not None and test[0] == pf.name and not dark and kind in ("head", "par"):
+                self._flash(frame, base, pf, test[1])
         return bytes(frame)
 
     @staticmethod
-    def _flash(frame, base, pf, venue, builtin, lit: bool) -> None:
-        """One moment of the manual strobe: full white or dark. Done with the dimmer, not the
+    def _flash(frame, base, pf, lit: bool) -> None:
+        """Full white or dark, for one moment of the manual strobe or a light test. Done with the dimmer, not the
         lights' own strobe, so every light flashes together and at a known, safe speed."""
-        if pf.profile.kind == "head" and (venue.window is None or builtin.get("head")):
-            return
         for ch in ("dimmer", "red", "green", "blue", "white"):
             if ch in pf.profile.channels:
                 frame[base + pf.profile.offset(ch)] = 255 if lit else 0

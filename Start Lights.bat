@@ -17,16 +17,8 @@ if not errorlevel 1 (
     exit /b 0
 )
 
-echo Starting the lights...
-echo.
-echo   Keep this window open. Closing it stops the lights.
-echo   To quit: press Ctrl+C in this window.
-echo.
-
 set "PYTHONPATH=%~dp0src"
-rem open the control page once the app has had a moment to start
-start "" /b cmd /c "ping -n 4 127.0.0.1 >nul & start http://127.0.0.1:8765/"
-".venv\Scripts\python.exe" -m dmxlights run
+".venv\Scripts\python.exe" -m dmxlights.launcher
 
 echo.
 echo The lights app has stopped. If you did not mean to stop it, read the message above,
