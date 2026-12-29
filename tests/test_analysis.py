@@ -142,3 +142,26 @@ def test_folder_run_writes_resumes_and_survives_bad_files(tmp_path):
     assert analysis.analyse_folders([music], out, jobs=1) == {"done": 0, "skipped": 1, "failed": 1}
     assert analysis.load_analysis(out, music / "sub" / "a.wav")["file"] == "a.wav"
     assert analysis.load_analysis(out, music / "broken.mp3") is None
+
+
+def dotted_feel_track(bpm, seconds=90, seed=3):
+    """Kick on every beat plus a faint hi-hat every three quarters of a beat (a dotted-eighth feel)."""
+    rng = np.random.default_rng(seed)
+    x = np.zeros(int(seconds * SR), dtype=np.float32)
+    beat = 60 / bpm
+    kt = np.arange(int(0.12 * SR)) / SR
+    kick = np.sin(2 * np.pi * (45 + 90 * np.exp(-kt * 40)) * kt) * np.exp(-kt * 25)
+    hat = rng.standard_normal(int(0.03 * SR)).astype(np.float32) * np.exp(-np.arange(int(0.03 * SR)) / (0.006 * SR))
+    for k in range(int(seconds / beat)):
+        i = int((0.2 + k * beat) * SR)
+        x[i:i + len(kick)] += 0.8 * kick[: len(x) - i]
+    for k in range(int(seconds / (0.75 * beat))):
+        i = int((0.2 + k * 0.75 * beat) * SR)
+        if i + len(hat) < len(x):
+            x[i:i + len(hat)] += 0.05 * hat
+    return x / np.abs(x).max()
+
+
+def test_dotted_feel_is_not_mistaken_for_a_faster_tempo():
+    for bpm in (92, 98, 100):
+        assert abs(analysis.analyse_samples(dotted_feel_track(bpm), SR)["bpm"] - bpm) < 1.5, bpm

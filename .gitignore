@@ -8,3 +8,4 @@ build/
 *.exe
 data/
 *.zip
+analysis/

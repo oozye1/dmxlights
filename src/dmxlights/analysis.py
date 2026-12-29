@@ -36,8 +36,8 @@ def _stft_mag(x: np.ndarray) -> np.ndarray:
     return np.abs(np.fft.rfft(pad[idx] * np.hanning(N_FFT), axis=1)).astype(np.float32)
 
 
-def _onset_envelope(mag: np.ndarray) -> np.ndarray:
-    logm = np.log1p(50.0 * mag)
+def _onset_envelope(mag: np.ndarray, lo: int = 0, hi: int | None = None) -> np.ndarray:
+    logm = np.log1p(50.0 * mag[:, lo:hi])
     flux = np.maximum(0.0, np.diff(logm, axis=0, prepend=logm[:1])).sum(axis=1)
     kernel = np.ones(int(FPS * 0.5)) / int(FPS * 0.5)
     flux = np.maximum(0.0, flux - np.convolve(flux, kernel, mode="same"))
@@ -45,26 +45,32 @@ def _onset_envelope(mag: np.ndarray) -> np.ndarray:
     return flux / std if std > 1e-9 else flux
 
 
+TEMPO_MIN, TEMPO_MAX = 60.0, 200.0
+TEMPO_CENTRE, TEMPO_SIGMA = 118.0, 0.6  # dance and pop music sit around here; wide, so it only breaks ties
+BEAT_WEIGHTS = (1.0, 0.7, 0.5, 0.6)  # a true beat also repeats at 2, 3 and 4 beats
+SLOWER_RATIO = 0.8  # prefer 3/4 of the winning tempo when that is nearly as strong (shuffle and dotted feels)
+
+
 def _tempo(env: np.ndarray) -> float:
     n = len(env)
-    lo, hi = int(FPS * 60 / 180), int(FPS * 60 / 70)
-    if n < hi * 4 or not env.any():
+    if n < 1000 or not env.any():
         return 0.0
+    bpms = np.arange(TEMPO_MIN, TEMPO_MAX, 0.25)
+    lags = FPS * 60 / bpms
     e = env - env.mean()
     spec = np.fft.rfft(e, 2 * n)
-    ac = np.fft.irfft(spec * np.conj(spec))[:hi + 2]
+    max_lag = int(lags.max() * len(BEAT_WEIGHTS)) + 2
+    if max_lag >= n:
+        return 0.0
+    ac = np.fft.irfft(spec * np.conj(spec))[:max_lag + 1]
     ac = ac / (n - np.arange(len(ac)))
-    lags = np.arange(lo, hi + 1)
-    bpm = 60 * FPS / lags
-    prior = np.exp(-0.5 * (np.log2(bpm / 120.0) / 0.7) ** 2)
-    k = int(np.argmax(ac[lags] * prior))
-    lag = float(lags[k])
-    if 0 < k < len(lags) - 1:  # parabolic refinement
-        a, b, c = ac[lags[k] - 1], ac[lags[k]], ac[lags[k] + 1]
-        denom = a - 2 * b + c
-        if denom < 0:
-            lag += 0.5 * (a - c) / denom
-    return 60 * FPS / lag
+    xs = np.arange(len(ac))
+    raw = sum(w * np.interp(lags * k, xs, ac) for k, w in enumerate(BEAT_WEIGHTS, 1))
+    best = int(np.argmax(raw * np.exp(-0.5 * (np.log2(bpms / TEMPO_CENTRE) / TEMPO_SIGMA) ** 2)))
+    slower = int(np.argmin(np.abs(bpms - 0.75 * bpms[best])))
+    if bpms[slower] >= 70 and raw[slower] >= SLOWER_RATIO * raw[best]:
+        best = slower
+    return float(bpms[best])
 
 
 def _track_beats(env: np.ndarray, bpm: float) -> np.ndarray:
@@ -153,6 +159,29 @@ def _events(v: np.ndarray, edges: np.ndarray) -> list[dict]:
     return sorted(ev, key=lambda e: (e["start"], e["end"]))
 
 
+def _downbeat_indices(strength: np.ndarray, half: int = 16) -> np.ndarray:
+    """Which beats open a bar. The bar phase is judged locally (kick strength over about 8 bars), held where
+    there are no kicks, and so recovers when a breakdown or a tempo slip shifts the count by a beat."""
+    n = len(strength)
+    loud = np.percentile(strength, 90)
+    phase = np.full(n, -1)
+    for i in range(n):
+        lo, hi = max(0, i - half), min(n, i + half + 1)
+        window = np.arange(lo, hi)
+        if strength[lo:hi].max() < 0.35 * loud:
+            continue  # nothing to judge by here
+        scores = [strength[window[window % 4 == p]].sum() for p in range(4)]
+        phase[i] = int(np.argmax(scores))
+    known = np.flatnonzero(phase >= 0)
+    if not len(known):
+        return np.arange(0, n, 4)
+    for i in range(n):  # hold the last judged phase, or the first one before it
+        if phase[i] < 0:
+            before = known[known < i]
+            phase[i] = phase[before[-1]] if len(before) else phase[known[0]]
+    return np.flatnonzero(np.arange(n) % 4 == phase)
+
+
 # -- public ------------------------------------------------------------------
 def _empty(duration: float) -> dict:
     return {"bpm": 0.0, "beats": [], "downbeats": [], "energy": [0.0] * int(math.ceil(duration)),
@@ -169,7 +198,7 @@ def analyse_samples(samples: np.ndarray, sr: int = ANALYSIS_SR) -> dict:
         return _empty(duration)
     x = x / peak
     mag = _stft_mag(x)
-    env = _onset_envelope(mag)
+    env = _onset_envelope(mag) + _onset_envelope(mag, 1, 5)  # whole spectrum plus the kick
     bpm = _tempo(env)
     seconds = int(math.ceil(duration))
     low = mag[:, 1:5].sum(axis=1)  # about 40-215 Hz
@@ -190,8 +219,7 @@ def analyse_samples(samples: np.ndarray, sr: int = ANALYSIS_SR) -> dict:
     fit = 60 / np.polyfit(np.arange(len(beats)), beats, 1)[0]  # steadier than any single frame spacing
     out["bpm"] = round(float(fit if abs(fit - bpm) < 0.03 * bpm else bpm), 2)
     strength = np.array([low[int(b * FPS):int(b * FPS) + 8].max() if int(b * FPS) < len(low) else 0.0 for b in beats])
-    phase = int(np.argmax([strength[p::4].mean() for p in range(4)]))
-    down = beats[phase::4]
+    down = beats[_downbeat_indices(strength)]
     out["beats"] = [round(float(b), 3) for b in beats]
     out["downbeats"] = [round(float(d), 3) for d in down]
     edges = np.append(down, max(duration, down[-1] + 1.0))
