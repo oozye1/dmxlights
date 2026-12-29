@@ -93,6 +93,10 @@ class OutputStage:
                     frame[base + pf.profile.offset("macro")] = HEAD_MACRO[builtin["head"]]
             elif kind == "laser":
                 self._laser(frame, base, pf, venue, laser_on and not blackout, dance, builtin, sweep)
+            elif kind == "par":
+                if not blackout:
+                    self._par(frame, base, pf, heads.get(pf.name, HeadIntent()), strobe_enabled)
+                    self._apply_overrides(frame, base, pf, overrides)
             elif not blackout:
                 if par_sound and pf.name == "par":
                     frame[base + pf.profile.offset(PAR_SOUND_CHANNEL)] = PAR_SOUND_VALUE
@@ -138,6 +142,18 @@ class OutputStage:
     def _scale(lo: int, hi: int, v: float, invert: bool) -> int:
         span = (hi - lo) * v
         return _byte(hi - span if invert else lo + span)
+
+    # -- LED pars ------------------------------------------------------------
+    @staticmethod
+    def _par(frame, base, pf, intent: HeadIntent, strobe_enabled: bool) -> None:
+        """Colour and brightness only; the mode channel stays 0, so the par never runs its own show."""
+        off = pf.profile.offset
+        frame[base + off("dimmer")] = _byte(_unit(intent.dimmer) * 255)
+        for colour in ("red", "green", "blue"):  # no white LEDs: white is all three
+            frame[base + off(colour)] = _byte(_unit(getattr(intent, colour) + intent.white) * 255)
+        s = _unit(intent.strobe)
+        if strobe_enabled and s > 0:
+            frame[base + off("strobe")] = _byte(8 + s * 247)
 
     # -- laser ---------------------------------------------------------------
     def _laser(self, frame, base, pf, venue, on: bool, dance: LaserSetup | None, builtin: Mapping, sweep: int = 0):

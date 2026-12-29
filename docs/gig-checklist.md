@@ -6,6 +6,7 @@ Start the app with `python -m dmxlights run` and open http://127.0.0.1:8765/ .
 1. **Adapter type.** Device Manager shows "USB Serial Converter" (FTDI). `python -m dmxlights probe` lists a device.
    *Pass:* one device listed. If the D2XX driver is missing, install FTDI's D2XX driver first.
 2. **Light menus.** Heads set to `d512` with addresses 1 and 11. Laser menu address `A021`.
+   Old par 31. AIMKAP pars (7-channel) 51 and 61.
    *Pass:* the head display's fourth decimal point flashes while the app runs.
 3. **Channel explorer.** Move each head channel and note what it does; compare with `profiles/gwong_80w.json`.
    *Pass:* pan, tilt, dimmer, RGBW and strobe respond as in the profile.

@@ -62,5 +62,7 @@ def default_patch() -> Patch:
             PatchedFixture("laser", builtin_profile("alien_laser"), 21),
             # par can: only its sound mode (ch6) is known; the rest is for the channel explorer
             PatchedFixture("par", builtin_profile("generic16"), 31),
+            PatchedFixture("par2", builtin_profile("aimkap_par"), 51),
+            PatchedFixture("par3", builtin_profile("aimkap_par"), 61),
         ]
     )

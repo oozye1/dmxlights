@@ -1,0 +1,9 @@
+{
+  "id": "aimkap_par",
+  "kind": "par",
+  "channels": ["dimmer", "red", "green", "blue", "strobe", "mode", "speed"],
+  "ranges": {
+    "strobe": [[0, 7, "off", "No strobe"], [8, 255, "strobe", "Strobe, slow to fast"]],
+    "mode": [[0, 10, "manual", "Manual (channels 1-5)"], [11, 60, "fixed", "Fixed colour (speed channel picks)"], [61, 110, "gradient", "Gradient"], [111, 160, "pulse", "Pulse"], [161, 210, "jump", "Jump"], [211, 255, "audio", "Own sound mode"]]
+  }
+}

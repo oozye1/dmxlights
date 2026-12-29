@@ -6,6 +6,7 @@ Auto mode steps through scenes, each with its own colour and movement effect. Po
 from __future__ import annotations
 
 import colorsys
+import dataclasses
 import math
 import random
 
@@ -137,3 +138,24 @@ class LookEngine:
             head: HeadIntent(pan, tilt, CALM_DIMMER, r, g, b, 0.0, 0.0)
             for head, (pan, tilt) in self._pos.items()
         }
+
+
+PAR_FOLLOWS = {"par2": "head1", "par3": "head2"}  # which head's colour each par takes
+
+
+class ParLook:
+    """The LED pars: the heads' colours, with a punch of brightness on every beat."""
+
+    REST = 0.35  # brightness between beats, as a fraction of the punch
+
+    def __init__(self):
+        self._pulse = 0.0
+
+    def step(self, heads: dict[str, HeadIntent], features: AudioFeatures | None, dt: float, mode: str) -> dict[str, HeadIntent]:
+        if features is None or mode == "calm":
+            self._pulse, punch = 0.0, 1.0  # a steady glow
+        else:
+            self._pulse = 1.0 if features.beat else max(0.0, self._pulse - 3.0 * max(0.0, dt))
+            punch = self.REST + (1.0 - self.REST) * self._pulse
+        return {par: dataclasses.replace(heads[head], dimmer=heads[head].dimmer * punch)
+                for par, head in PAR_FOLLOWS.items()}

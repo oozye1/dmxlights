@@ -12,7 +12,8 @@ def test_default_patch_addresses():
     assert p.channel("head2", "pan") == 11
     assert p.channel("laser", "mode") == 21
     assert p.channel("par", "ch1") == 31
-    assert p.channels_used == 46
+    assert p.channel("par2", "dimmer") == 51 and p.channel("par3", "mode") == 66
+    assert p.channels_used == 67
 
 
 def test_overlap_rejected():

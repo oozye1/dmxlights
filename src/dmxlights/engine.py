@@ -7,7 +7,7 @@ import time
 
 from .control import ControlState
 from .laser_show import LaserShow
-from .looks import LookEngine
+from .looks import LookEngine, ParLook
 from .patch import Patch
 from .sender import FrameBuffer
 from .stage import OutputStage
@@ -28,6 +28,7 @@ class Engine:
         self._window_seen = None
         self._errors = 0
         self._show = LaserShow()
+        self._pars = ParLook()
         self.follower = None  # optional: which track is playing and where (never allowed to stop the lights)
 
     def tick(self, now: float, dt: float) -> None:
@@ -50,12 +51,13 @@ class Engine:
             except Exception:
                 pass
         heads = self.look.step(feats, dt, self.control.mode)
+        pars = self._pars.step(heads, feats, dt, self.control.mode)
         if now < self._hold_until:  # dark while the heads travel to their pose
             heads = {k: dataclasses.replace(v, dimmer=0.0, strobe=0.0) for k, v in heads.items()}
         dance, sweep = self._show.step(feats, dt, self.control.mode, venue.laser,
                                        dance=self.control.dance, sweep=self.control.sweep, bpm=bpm)
         frame = self.stage.render(
-            venue, heads, self.control.laser_on, self.control.blackout,
+            venue, {**heads, **pars}, self.control.laser_on, self.control.blackout,
             self.control.strobe_enabled, self.control.overrides(), dance=dance,
             par_sound=self.control.mode == "auto", builtin=self.control.builtin(), sweep=sweep,
         )
