@@ -234,11 +234,26 @@ def analyse_samples(samples: np.ndarray, sr: int = ANALYSIS_SR) -> dict:
 # -- files -------------------------------------------------------------------
 def track_key(path: Path) -> str:
     p = Path(path)
-    return f"{p.name.lower()}|{p.stat().st_size}"
+    return key_for(p.name, p.stat().st_size)
+
+
+def key_for(name: str, size: int) -> str:
+    return f"{name.lower()}|{size}"
+
+
+def analysis_path_for_key(out_dir: Path, key: str) -> Path:
+    return Path(out_dir) / (hashlib.sha1(key.encode("utf-8")).hexdigest()[:20] + ".json")
 
 
 def analysis_path(out_dir: Path, path: Path) -> Path:
-    return Path(out_dir) / (hashlib.sha1(track_key(path).encode("utf-8")).hexdigest()[:20] + ".json")
+    return analysis_path_for_key(out_dir, track_key(path))
+
+
+def load_by_key(out_dir: Path, key: str) -> dict | None:
+    try:
+        return json.loads(analysis_path_for_key(out_dir, key).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def load_analysis(out_dir: Path, path: Path) -> dict | None:

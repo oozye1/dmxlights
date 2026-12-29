@@ -133,3 +133,22 @@ def test_engine_runs_par_sound_mode_in_auto_only(tmp_path):
     control.set_mode("calm")
     eng.tick(DT, DT)
     assert buf.read()[0][35] == 0
+
+
+def test_engine_feeds_the_follower_and_survives_its_faults(tmp_path):
+    eng, control, buf, _ = make(tmp_path, feats=LOUD)
+    seen = []
+
+    class Follower:
+        def update(self, now, feats):
+            seen.append(feats)
+            if len(seen) == 2:
+                raise RuntimeError("boom")
+
+    eng.follower = Follower()
+    eng.tick(0, DT)  # start-up hold: heads stay dark for a moment
+    seen.clear()
+    for k in range(5):
+        eng.tick(k * DT + 3, DT)
+        assert buf.read()[0][3] > 0  # lights unaffected
+    assert len(seen) == 5 and eng.warning() is None

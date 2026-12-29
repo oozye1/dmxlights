@@ -33,7 +33,7 @@ def _devices() -> int:
     return 0
 
 
-def _run(audio_device: str | None, port: int) -> int:
+def _run(audio_device: str | None, port: int, vdj_history: str | None = None) -> int:
     import multiprocessing
     import threading
     from pathlib import Path
@@ -62,10 +62,19 @@ def _run(audio_device: str | None, port: int) -> int:
     sender = multiprocessing.Process(target=sender_main, args=(buf, patch.channels_used, stop_proc), daemon=True)
     stop = threading.Event()
 
+    follower = None
+    history = vdj_history or Path.home() / "Documents" / "VirtualDJ" / "History"
+    if Path(history).is_dir():
+        from .nowplaying import HistoryReader, TrackFollower
+
+        follower = TrackFollower(HistoryReader(history), Path.cwd() / "analysis")
+        engine.follower = follower
+
     def status() -> dict:
         f = engine.last_features
         return {
             "audio": None if f is None else {"bass": f.bass, "mid": f.mid, "high": f.high, "energy": f.energy},
+            "track": follower.state() if follower else None,
             "adapter_reconnects": buf.reconnects,
             "warning": engine.warning() or (
                 "DMX sender process has stopped - no light output. Restart the app."
@@ -106,6 +115,7 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="start the controller")
     run.add_argument("--audio-device", default=None, help="part of the output device name to capture")
     run.add_argument("--port", type=int, default=8765)
+    run.add_argument("--vdj-history", default=None, help="VirtualDJ History folder (default: Documents\\VirtualDJ\\History)")
     args = parser.parse_args(argv)
     if args.cmd == "probe":
         return _probe()
@@ -117,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
         print(analyse_folders(args.folders, args.out, jobs=args.jobs))
         return 0
     if args.cmd == "run":
-        return _run(args.audio_device, args.port)
+        return _run(args.audio_device, args.port, args.vdj_history)
     return 2
 
 

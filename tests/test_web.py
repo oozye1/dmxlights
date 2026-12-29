@@ -240,3 +240,13 @@ def test_dance_switch(env):
     s = c.get("/api/state").json()
     assert s["dance"] is True and s["laser_on"] is False
     assert 'id="dance"' in c.get("/").text
+
+
+def test_state_includes_the_playing_track(tmp_path):
+    control = ControlState()
+    track = {"artist": "A", "title": "T", "analysed": True, "position": 12.0, "confidence": 0.8,
+             "bpm": 128.0, "next_event": {"type": "drop", "in": 9.5}}
+    app = create_app(control, VenueStore(tmp_path / "a.json"), default_patch(), tmp_path, lambda: {"track": track})
+    http = TestClient(app, base_url="http://127.0.0.1")
+    assert http.get("/api/state").json()["track"] == track
+    assert 'id="track"' in http.get("/").text

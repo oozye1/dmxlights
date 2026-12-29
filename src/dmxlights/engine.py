@@ -28,6 +28,7 @@ class Engine:
         self._window_seen = None
         self._errors = 0
         self._dance = LaserDance()
+        self.follower = None  # optional: which track is playing and where (never allowed to stop the lights)
 
     def tick(self, now: float, dt: float) -> None:
         self.control.check_page(now)
@@ -41,6 +42,11 @@ class Engine:
             self._window_seen = venue.window
         feats = self.audio.latest(now)
         self.last_features = feats
+        if self.follower is not None:
+            try:
+                self.follower.update(now, feats)
+            except Exception:
+                pass
         heads = self.look.step(feats, dt, self.control.mode)
         if now < self._hold_until:  # dark while the heads travel to their pose
             heads = {k: dataclasses.replace(v, dimmer=0.0, strobe=0.0) for k, v in heads.items()}

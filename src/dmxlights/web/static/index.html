@@ -63,6 +63,7 @@
     <div class="row"><span class="muted">Audio</span>
       <div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
       <span id="audioText" class="muted"></span></div>
+    <div class="row"><span class="muted">Now playing</span><span id="track" class="muted">nothing detected</span></div>
     <div class="row"><label>Audio source <select id="audioDevice"></select></label>
       <span id="audioMsg" class="muted">Pick what your DJ software plays through, then play a track.</span></div>
     <div id="warning" class="warn"></div>
@@ -168,6 +169,11 @@ function render(seq) {
   document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === s.mode));
   $("strobe").checked = s.strobe_enabled;
   $("dance").checked = s.dance;
+  const t = s.track;
+  $("track").textContent = !t ? "nothing detected"
+    : (t.artist ? t.artist + " - " : "") + t.title + (!t.analysed ? "  (not analysed: live mode)"
+      : "  | " + Math.round(t.bpm || 0) + " BPM | " + (t.confidence >= 0.7 ? "locked" : "following the clock")
+        + (t.next_event ? " | " + t.next_event.type + " in " + Math.round(t.next_event.in) + "s" : ""));
   document.querySelectorAll(".bi").forEach((b) => { const [d, m] = b.dataset.bi.split(":"); b.classList.toggle("active", (s.builtin[d] || "") === m && m !== ""); });
   $("warning").textContent = s.warning || "";
   const ov = Object.keys(s.overrides || {});

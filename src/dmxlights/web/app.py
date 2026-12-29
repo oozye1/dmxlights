@@ -131,6 +131,7 @@ def create_app(
             **control.snapshot(),
             "venue": dataclasses.asdict(store.get()),
             "audio": st.get("audio"),
+            "track": st.get("track"),
             "adapter_reconnects": st.get("adapter_reconnects", 0),
             "warning": st.get("warning") or store.warning,
             "overrides": control.overrides(),
