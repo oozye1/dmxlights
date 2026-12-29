@@ -101,9 +101,8 @@ def test_each_head_movement_speed_limited_through_scene_changes():
             assert abs(a[h].tilt - b[h].tilt) <= 1.5 * DT + 1e-9
 
 
-def test_strobe_hits_are_short_bursts():
-    on = [s["head1"].strobe > 0 for s in play()]
-    assert any(on) and sum(on) < len(on) * 0.25
+def test_music_never_strobes_by_itself():
+    assert all(i.strobe == 0 for s in play(seconds=90) for i in s.values())
 
 
 def test_effects_keep_changing_without_beats():

@@ -20,6 +20,8 @@
   #blackout.on { background: #fff; color:#000; }
   .warn { color:#ffcb6b; } .bad { color: var(--danger); } .good { color: var(--ok); }
   .meter { display:flex; gap:8px; align-items:flex-end; height:90px; }
+  #fire { touch-action:none; user-select:none; font-weight:700; padding:14px 22px; }
+  #fire.on { background:#fff; color:#000; }
   #beatDot { width:26px; height:26px; border-radius:50%; background:#ffcb6b; opacity:.12; }
   .meter div { width:26px; background: var(--accent); min-height:2px; border-radius:3px 3px 0 0; }
   label { display:inline-flex; gap:6px; align-items:center; }
@@ -56,12 +58,13 @@
       <button id="blackout">Blackout</button>
     </div>
     <div class="row" id="lights"><span class="muted">Lights</span></div>
+    <div class="row" id="strobes"><span class="muted">Strobe</span><label><input type="checkbox" id="strobe"> Strobe allowed</label>
+      <button id="fire" disabled title="One short burst: 3 seconds at most, then a 5 second rest">HOLD TO STROBE</button></div>
     <div id="lightsMsg" class="bad"></div>
     <div class="row">
       <span class="muted">Mode</span>
       <button data-mode="auto" class="mode">Auto (music)</button>
       <button data-mode="calm" class="mode">Calm</button>
-      <label><input type="checkbox" id="strobe"> Strobe allowed</label>
       <label><input type="checkbox" id="dance"> Laser dance</label>
       <select id="sweep" title="Swings the beam sideways around your set-up aim point. Keep that aim above head height."><option value="">Beam: still</option><option value="sweep">Beam: sweep</option><option value="fan">Beam: fan</option></select>
     </div>
@@ -150,7 +153,7 @@
 const $ = (id) => document.getElementById(id);
 const LASER_FIELDS = [["colour",127],["rotation",127],["h_flip",127],["v_flip",127],["dots_lines",255]];  // under "More settings"
 const LIGHT_NAMES = {head1: "Head 1", head2: "Head 2", par: "Old par", par2: "AIMKAP 1", par3: "AIMKAP 2"};
-let state = null, builtFixtures = false;
+let firing = false, state = null, builtFixtures = false;
 
 async function api(path, body) {
   const opts = body === undefined ? {} : { method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(body) };
@@ -179,11 +182,15 @@ function render(seq) {
   $("blackout").classList.toggle("on", s.blackout);
   document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === s.mode));
   $("strobe").checked = s.strobe_enabled;
+  if (!firing) {
+    $("fire").disabled = !s.strobe_enabled || s.blackout || s.strobe_wait > 0;
+    $("fire").textContent = s.strobe_enabled && s.strobe_wait > 0 ? "resting " + Math.ceil(s.strobe_wait) + "s" : "HOLD TO STROBE";
+  }
   $("dance").checked = s.dance;
   $("sweep").value = s.sweep || "";
   document.querySelectorAll(".light").forEach((b) => {
-    const off = s.off.includes(b.dataset.light);
-    b.classList.toggle("active", !off);
+    const off = s[b.dataset.list].includes(b.dataset.light);
+    b.classList.toggle("active", !off && (b.dataset.list === "off" || s.strobe_enabled));  // unlit while the master is off
     b.textContent = b.dataset.label + (off ? ": OFF" : ": on");
   });
   $("simulated").hidden = !s.simulated;
@@ -224,13 +231,17 @@ function buildFixtureUi() {
     if (f.kind === "head") $("setupHead").add(new Option(f.name, f.name));
     if (f.kind !== "laser") $("exFixture").add(new Option(f.name, f.name));
   }
-  for (const f of state.fixtures.filter((x) => x.kind !== "laser")) {
+  const lightButton = (f, list, path, row) => {  // `list`: the state's list of lights this is switched off for
     const b = document.createElement("button");
-    b.className = "light"; b.dataset.light = f.name; b.dataset.label = LIGHT_NAMES[f.name] || f.name;
-    b.onclick = () => post("/api/fixture", {fixture: f.name, on: state.off.includes(f.name)})
+    b.className = "light"; b.dataset.light = f.name; b.dataset.list = list; b.dataset.label = LIGHT_NAMES[f.name] || f.name;
+    b.onclick = () => post(path, {fixture: f.name, on: state[list].includes(f.name)})
       .then(() => { $("lightsMsg").textContent = ""; refresh(); })
       .catch((e) => { $("lightsMsg").textContent = "NOT changed: " + e.message; });
-    $("lights").append(b);
+    $(row).append(b);
+  };
+  for (const f of state.fixtures.filter((x) => x.kind !== "laser")) {
+    lightButton(f, "off", "/api/fixture", "lights");
+    if (f.channels.includes("strobe")) lightButton(f, "no_strobe", "/api/fixture/strobe", "strobes");
   }
   const lf = $("laserFields"); const cur = state.venue.laser;
   for (const [name, top] of LASER_FIELDS) {
@@ -507,6 +518,21 @@ document.querySelectorAll(".bi").forEach((b) => b.onclick = () => {
     .then(() => { $("biMsg").textContent = ""; refresh(); })
     .catch((e) => { $("biMsg").textContent = e.message; });
 });
+// Hold to strobe. The app ends the burst by itself, so a lost release can never leave it running.
+let fireTimer = null, fireSent = Promise.resolve();
+function endFire() {
+  if (!firing) return;
+  firing = false; clearTimeout(fireTimer); $("fire").classList.remove("on"); $("fire").disabled = true;
+  fireSent.then(() => post("/api/strobe/fire", {on: false})).catch(() => {}).then(refresh);
+}
+$("fire").onpointerdown = () => {
+  firing = true; $("fire").classList.add("on");
+  fireSent = post("/api/strobe/fire", {on: true}).catch((e) => { $("lightsMsg").textContent = "Strobe: " + e.message; });
+  fireTimer = setTimeout(endFire, 3000);
+};
+for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("fire").addEventListener(ev, endFire);
+window.addEventListener("blur", endFire);
+$("fire").oncontextmenu = (e) => e.preventDefault();
 $("sweep").onchange = () => post("/api/sweep", {mode: $("sweep").value || null}).then(refresh);
 $("dance").onchange = () => post("/api/dance", {on: $("dance").checked}).then(refresh);
 $("audioDevice").onchange = chooseAudioDevice;

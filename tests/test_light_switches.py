@@ -59,3 +59,37 @@ def test_web_switches(tmp_path):
     assert c.post("/api/fixture", json={"fixture": "laser", "on": True}).status_code == 400
     assert control.laser_on is False
     assert c.post("/api/fixture", json={"fixture": "nope", "on": True}).status_code == 404
+
+
+STROBE_AT = {"head1": 4, "head2": 14, "par2": 54, "par3": 64}  # frame index of each strobe channel
+
+
+@pytest.mark.parametrize("name", STROBE_AT)
+def test_strobe_off_for_one_light_leaves_the_rest_alone(name):
+    stage = OutputStage(default_patch())
+    on, off = bytearray(render(stage)), render(stage, no_strobe=frozenset([name]))
+    assert all(on[i] > 0 for i in STROBE_AT.values()) and off[STROBE_AT[name]] == 0
+    on[STROBE_AT[name]] = 0
+    assert bytes(on) == off
+
+
+def test_a_strobe_slider_obeys_both_switches():
+    stage, ov = OutputStage(default_patch()), {n: {"strobe": 200} for n in STROBE_AT}
+    dark = stage.render(VENUE, {}, False, False, False, ov)  # master off
+    assert [dark[i] for i in STROBE_AT.values()] == [0] * 4
+    f = stage.render(VENUE, {}, False, False, True, ov, no_strobe=frozenset(["head2", "par3"]))
+    assert [f[i] for i in STROBE_AT.values()] == [200, 0, 200, 0]
+
+
+def test_web_strobe_switches(tmp_path):
+    control = ControlState()
+    c = TestClient(create_app(control, VenueStore(tmp_path / "v.json"), default_patch(), tmp_path, dict), base_url="http://127.0.0.1")
+    strobe = lambda name, on: c.post("/api/fixture/strobe", json={"fixture": name, "on": on})
+    assert strobe("par2", False).json()["no_strobe"] == ["par2"]
+    assert control.strobe_enabled is False  # the master is a separate switch
+    control.set_strobe(True)
+    slider = {"fixture": "par2", "channel": "strobe", "value": 50}
+    assert c.post("/api/explorer", json=slider).status_code == 409
+    assert strobe("par2", True).json()["no_strobe"] == []
+    assert c.post("/api/explorer", json=slider).status_code == 200
+    assert strobe("laser", True).status_code == 400 and strobe("par", True).status_code == 400

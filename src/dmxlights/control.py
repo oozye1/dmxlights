@@ -9,6 +9,10 @@ import threading
 MODES = ("auto", "calm")
 BUILTIN = {"head": ("random", "voice"), "laser": ("auto", "sound")}
 SWEEPS = ("sweep", "fan")
+# The strobe is manual, short and slow. Flashing can trigger seizures: do not loosen these lightly.
+STROBE_MAX_SECONDS = 3.0  # one burst, however long the button is held
+STROBE_REST_SECONDS = 5.0  # before the next burst
+STROBE_HZ = 3.5  # flashes a second: event-safety guidance is 4 at most, and frames can land a little early
 _NO_BUILTIN = {"head": None, "laser": None, "laser_programme": 0}
 
 
@@ -19,10 +23,13 @@ class ControlState:
         self._blackout = False
         self._mode = "auto"
         self._strobe = False
+        self._strobe_from: float | None = None  # start of the burst now running
+        self._strobe_ready = float("-inf")  # when the next burst may start
         self._dance = False  # laser dance: off at every start, never saved
         self._sweep: str | None = None  # laser aim effect: off at every start, never saved
         self._builtin = dict(_NO_BUILTIN)  # the devices' own modes: off at every start, never saved
         self._overrides: dict[str, dict[str, int]] = {}
+        self._no_strobe: set[str] = set()  # lights that never strobe, even when strobe is allowed; never saved
         self._off: set[str] = set()  # lights switched off by hand: all on at every start, never saved
         self._page_seen_at: float | None = None
 
@@ -72,6 +79,7 @@ class ControlState:
     def engage_blackout(self) -> None:
         with self._lock:
             self._blackout = True
+            self._strobe_from = None
             self._laser_on = False
             self._sweep = None
             self._builtin = dict(_NO_BUILTIN)
@@ -90,6 +98,37 @@ class ControlState:
     def set_strobe(self, on: bool) -> None:
         with self._lock:
             self._strobe = bool(on)
+            if not on:
+                self._strobe_from = None
+
+    def fire_strobe(self, now: float) -> bool:
+        """Start one burst. It ends by itself after STROBE_MAX_SECONDS, even if the page vanishes."""
+        with self._lock:
+            if not self._strobe or self._blackout or now < self._strobe_ready:
+                return False
+            self._strobe_from = now
+            self._strobe_ready = now + STROBE_MAX_SECONDS + STROBE_REST_SECONDS
+            return True
+
+    def stop_strobe(self, now: float) -> None:
+        with self._lock:
+            if self._strobe_from is not None and now - self._strobe_from < STROBE_MAX_SECONDS:
+                self._strobe_ready = now + STROBE_REST_SECONDS
+            self._strobe_from = None
+
+    def strobe_flash(self, now: float) -> bool | None:
+        """None: no strobe. Otherwise whether the lights are lit at this moment of the burst."""
+        with self._lock:
+            start = self._strobe_from
+            if start is None or not 0 <= now - start < STROBE_MAX_SECONDS:
+                self._strobe_from = None
+                return None
+            return ((now - start) * STROBE_HZ) % 1.0 < 0.4
+
+    def strobe_wait(self, now: float) -> float:
+        """Seconds until the next burst may start."""
+        with self._lock:
+            return max(0.0, self._strobe_ready - now)
 
     def set_builtin(self, device: str, mode: str | None, programme: int = 0) -> None:
         if device not in BUILTIN or (mode is not None and mode not in BUILTIN[device]):
@@ -129,6 +168,16 @@ class ControlState:
                 self._off.add(name)
                 self._overrides.pop(name, None)  # it must not come back on at an old slider
 
+    def set_light_strobe(self, name: str, on: bool) -> None:
+        """Whether this light may strobe. The master strobe switch must be on as well."""
+        with self._lock:
+            (self._no_strobe.discard if on else self._no_strobe.add)(name)
+
+    @property
+    def no_strobe(self) -> frozenset[str]:
+        with self._lock:
+            return frozenset(self._no_strobe)
+
     @property
     def off(self) -> frozenset[str]:
         with self._lock:
@@ -160,6 +209,7 @@ class ControlState:
                 self._laser_on = False
                 self._sweep = None
                 self._builtin = dict(_NO_BUILTIN)
+                self._strobe_from = None
                 self._overrides = {}  # forgotten set-up sliders must not hold a head forever
 
     def snapshot(self) -> dict:
@@ -172,6 +222,7 @@ class ControlState:
                 "dance": self._dance,
                 "sweep": self._sweep,
                 "off": sorted(self._off),
+                "no_strobe": sorted(self._no_strobe),
                 "builtin": dict(self._builtin),
                 "page_seen": self._page_seen_at is not None,
             }

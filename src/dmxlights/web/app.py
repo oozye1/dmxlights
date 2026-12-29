@@ -143,6 +143,7 @@ def create_app(
             "venue": dataclasses.asdict(store.get()),
             "audio": st.get("audio"),
             "track": st.get("track"),
+            "strobe_wait": control.strobe_wait(time.monotonic()),
             "simulated": bool(st.get("simulated")),
             "adapter_reconnects": st.get("adapter_reconnects", 0),
             "warning": st.get("warning") or store.warning,
@@ -202,6 +203,22 @@ def create_app(
         control.set_fixture(body.fixture, body.on)
         return control.snapshot()
 
+    @app.post("/api/strobe/fire")
+    def strobe_fire(body: OnBody) -> dict:
+        now = time.monotonic()
+        if not body.on:
+            control.stop_strobe(now)
+        elif not control.fire_strobe(now):
+            raise HTTPException(409, "strobe is not allowed yet")
+        return {"wait": control.strobe_wait(now)}
+
+    @app.post("/api/fixture/strobe")
+    def fixture_strobe(body: FixtureBody) -> dict:
+        if "strobe" not in fixture_or_404(body.fixture).profile.channels:
+            raise HTTPException(400, f"{body.fixture} has no strobe channel")
+        control.set_light_strobe(body.fixture, body.on)
+        return control.snapshot()
+
     @app.post("/api/sweep")
     def sweep(body: SweepBody) -> dict:
         try:
@@ -249,6 +266,8 @@ def create_app(
             raise HTTPException(404, f"unknown channel {body.channel!r}")
         if body.channel == "strobe" and not control.strobe_enabled:
             raise HTTPException(403, "enable strobe first (photosensitivity)")
+        if body.channel == "strobe" and body.fixture in control.no_strobe:
+            raise HTTPException(409, f"strobe is switched off for {body.fixture}")
         control.set_override(body.fixture, body.channel, body.value)
         return {"ok": True}
 

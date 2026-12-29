@@ -20,10 +20,6 @@ SCENES = ("wash", "split", "full", "chase")
 SCENE_BEATS = 8
 SCENE_MAX_SECONDS = 12.0  # move on even when no beats are detected
 
-LOUD = 0.7  # energy above which a beat may fire a strobe hit
-STROBE_LEVEL = 0.7
-STROBE_SECONDS = 0.4
-
 # (red, green, blue, white)
 PALETTE = (
     (1.0, 0.0, 0.0, 0.0),
@@ -59,7 +55,6 @@ class LookEngine:
         self._colour = 0
         self._pulse = 0.0  # 1.0 on a beat, fading out
         self._angle = 0.0
-        self._strobe_left = 0.0
 
     def _move(self, targets: dict[str, tuple[float, float]], dt: float) -> None:
         limit = MAX_SPEED * dt
@@ -77,23 +72,19 @@ class LookEngine:
         if features.beat:
             self._pulse = 1.0
             self._aim = (self._rng.random(), self._rng.random())
-            if scene == "full" and self._scene_beats % 4 == 0 and energy > LOUD:
-                self._strobe_left = STROBE_SECONDS
             self._scene_beats += 1
             self._colour += 1
         self._angle += dt * (1.0 + 3.0 * energy)
         self._move(self._targets(scene), dt)
 
         base = _clamp(energy * 1.5)
-        strobe = STROBE_LEVEL if self._strobe_left > 0 else 0.0
         white = _clamp(features.high)
         intents = {}
         for index, head in enumerate(("head1", "head2")):
             pan, tilt = self._pos[head]
             colour, dimmer = self._paint(scene, index, base, white)
-            intents[head] = HeadIntent(pan, tilt, dimmer, *colour, strobe=strobe)
+            intents[head] = HeadIntent(pan, tilt, dimmer, *colour)  # never strobes: that is the DJ's button
         self._pulse = max(0.0, self._pulse - 3.0 * dt)
-        self._strobe_left = max(0.0, self._strobe_left - dt)
         return intents
 
     def _advance_scene(self, beat: bool, dt: float) -> None:
@@ -130,7 +121,7 @@ class LookEngine:
         return PALETTE[self._colour % n], base  # wash
 
     def _calm(self, dt: float) -> dict[str, HeadIntent]:
-        self._strobe_left = self._pulse = 0.0
+        self._pulse = 0.0
         self._hue = (self._hue + 0.02 * dt) % 1.0
         self._move({"head1": (0.5, 0.5), "head2": (0.5, 0.5)}, dt)
         r, g, b = colorsys.hsv_to_rgb(self._hue, 0.8, 1.0)

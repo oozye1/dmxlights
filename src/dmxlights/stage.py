@@ -82,6 +82,8 @@ class OutputStage:
         builtin: Mapping | None = None,
         sweep: int = 0,
         off: frozenset[str] = frozenset(),
+        no_strobe: frozenset[str] = frozenset(),
+        flash: bool | None = None,
     ) -> bytes:
         builtin = builtin or {}
         frame = bytearray(512)
@@ -89,21 +91,35 @@ class OutputStage:
             base = pf.address - 1
             kind = pf.profile.kind
             dark = blackout or pf.name in off
+            may_strobe = strobe_enabled and pf.name not in no_strobe
             if kind == "head":
-                self._head(frame, base, pf, venue, heads, dark, strobe_enabled, overrides)
+                self._head(frame, base, pf, venue, heads, dark, may_strobe, overrides)
                 if not dark and builtin.get("head") in HEAD_MACRO:
                     frame[base + pf.profile.offset("macro")] = HEAD_MACRO[builtin["head"]]
             elif kind == "laser":
                 self._laser(frame, base, pf, venue, laser_on and not dark, dance, builtin, sweep)
             elif kind == "par":
                 if not dark:
-                    self._par(frame, base, pf, heads.get(pf.name, HeadIntent()), strobe_enabled)
-                    self._apply_overrides(frame, base, pf, overrides)
+                    self._par(frame, base, pf, heads.get(pf.name, HeadIntent()), may_strobe)
+                    self._apply_overrides(frame, base, pf, overrides, may_strobe)
             elif not dark:
                 if par_sound and pf.name == "par":
                     frame[base + pf.profile.offset(PAR_SOUND_CHANNEL)] = PAR_SOUND_VALUE
                 self._apply_overrides(frame, base, pf, overrides)
+            if flash is not None and may_strobe and not dark and kind in ("head", "par"):
+                self._flash(frame, base, pf, venue, builtin, flash)
         return bytes(frame)
+
+    @staticmethod
+    def _flash(frame, base, pf, venue, builtin, lit: bool) -> None:
+        """One moment of the manual strobe: full white or dark. Done with the dimmer, not the
+        lights' own strobe, so every light flashes together and at a known, safe speed."""
+        if pf.profile.kind == "head" and (venue.window is None or builtin.get("head")):
+            return
+        for ch in ("dimmer", "red", "green", "blue", "white"):
+            if ch in pf.profile.channels:
+                frame[base + pf.profile.offset(ch)] = 255 if lit else 0
+        frame[base + pf.profile.offset("strobe")] = 0
 
     # -- heads ---------------------------------------------------------------
     def _head(self, frame, base, pf, venue, heads, blackout, strobe_enabled, overrides):
@@ -137,7 +153,7 @@ class OutputStage:
         frame[base + off("pan")] = pan
         frame[base + off("tilt")] = tilt
 
-        self._apply_overrides(frame, base, pf, overrides)
+        self._apply_overrides(frame, base, pf, overrides, strobe_enabled)
         self._last_pose[name] = (frame[base + off("pan")], frame[base + off("tilt")])
 
     @staticmethod
@@ -179,9 +195,11 @@ class OutputStage:
 
     # -- overrides (explorer / set-up sliders) -------------------------------
     @staticmethod
-    def _apply_overrides(frame, base, pf, overrides):
+    def _apply_overrides(frame, base, pf, overrides, may_strobe: bool = False):
         for ch, value in overrides.get(pf.name, {}).items():
             if pf.profile.kind == "head" and ch == "macro":
+                continue
+            if ch == "strobe" and not may_strobe:  # a slider left up must not outlive the strobe switch
                 continue
             try:
                 frame[base + pf.profile.offset(ch)] = _byte(value)

@@ -26,7 +26,8 @@ Start the app with `python -m dmxlights run` and open http://127.0.0.1:8765/ .
    *Pass:* the audio meter moves with the music. The choice is remembered. Plug devices in before starting the app.
    (WASAPI loopback delivers nothing while the device is silent, so "no sound" in silence is normal.)
 9. **Head effects.** With music playing, watch a few minutes: single colours, two-colour split, all four colours
-   together, and a chase, with the heads mirroring, crossing and circling. Strobe hits need "Strobe allowed".
+   together, and a chase, with the heads mirroring, crossing and circling. The strobe is manual: tick
+   "Strobe allowed", then hold the button (3 s at most, then a 5 s rest).
    *Pass:* both heads stay inside the box through every effect.
 10. **Laser dance.** Aim at a safe wall, hand on the power switch. Arm the laser, tick "Laser dance", play music.
    Dance assumes a higher size value means a larger shape: check with the Size slider first.

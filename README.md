@@ -2,7 +2,7 @@
 
 Sound-to-light DMX controller for a DJ setup, written in Python. It listens to the music playing on the laptop and drives:
 
-- two Gwong 80W moving heads (scenes: wash, split, full, chase, with strobe hits)
+- two Gwong 80W moving heads (scenes: wash, split, full, chase; the strobe is a hold-down button)
 - an Alien 500mW scanning laser (with a "laser dance" mode and safety limits)
 - par cans (built-in sound mode)
 
