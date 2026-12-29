@@ -188,7 +188,7 @@ function render(seq) {
   $("manual").textContent = ov.length ? "MANUAL CONTROL ACTIVE on " + ov.join(", ") + " - press Done to hand the heads back to the music." : "";
   const a = s.audio;
   for (const [id, k] of [["mBass","bass"],["mMid","mid"],["mHigh","high"]]) $(id).style.height = a ? Math.round(Math.min(1, a[k]) * 44) + "px" : "2px";
-  $("audioText").textContent = a ? "listening" : "no sound from this source (heads run the calm look)";
+  $("audioText").textContent = a ? "listening (level x" + (a.gain || 1).toFixed(a.gain < 10 ? 1 : 0) + ")" : "no sound from this source (heads run the calm look)";
   if (!builtFixtures) buildFixtureUi();
   const head = $("setupHead").value, hc = s.venue.heads[head] || {};
   if (document.activeElement !== $("invPan")) $("invPan").checked = !!hc.invert_pan;

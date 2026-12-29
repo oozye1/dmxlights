@@ -78,7 +78,7 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
     def status() -> dict:
         f = engine.last_features
         return {
-            "audio": None if f is None else {"bass": f.bass, "mid": f.mid, "high": f.high, "energy": f.energy},
+            "audio": None if f is None else {"bass": f.bass, "mid": f.mid, "high": f.high, "energy": f.energy, "gain": f.gain},
             "track": follower.state() if follower else None,
             "adapter_reconnects": buf.reconnects,
             "simulated": simulate,

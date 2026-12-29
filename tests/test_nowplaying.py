@@ -45,6 +45,8 @@ def test_reader_uses_newest_file_and_follows_changes(tmp_path):
 
 # -- follower ----------------------------------------------------------------------
 class Feats:
+    gain = 1.0
+
     def __init__(self, energy):
         self.energy, self.bass, self.mid, self.high, self.beat = energy, energy, energy, energy, False
 
@@ -174,6 +176,8 @@ def banded_analysis(seconds=300, seed=4, repeat=None):
 
 
 class BandFeats:
+    gain = 1.0
+
     def __init__(self, bands, pos, rng):
         i = int(pos) % len(bands["energy"])
         amp = lambda k, off: 10 ** ((bands[k][i] + rng.normal(0, 0.8) + off) / 20)

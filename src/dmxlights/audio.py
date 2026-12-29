@@ -5,6 +5,7 @@ import dataclasses
 import json
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Protocol
@@ -24,6 +25,7 @@ class AudioFeatures:
     high: float
     energy: float
     beat: bool
+    gain: float = 1.0  # how much AutoGain scaled the sound before these were measured
 
 
 class Analyzer:
@@ -68,6 +70,46 @@ class Analyzer:
         if beat:
             self._last_beat = self._t
         return AudioFeatures(bass, mid, high, energy, beat)
+
+
+class AutoGain:
+    """Scales quiet or loud sources to one working level, so the lights react the same to both.
+
+    The loud parts of the last minute are brought to TARGET. The memory is long on purpose: a
+    breakdown must still look quieter than the drop. A rise in volume is followed in seconds.
+    """
+
+    TARGET = 0.75  # energy of the loud parts after scaling
+    FLOOR = 3e-4  # quieter than this is silence: it is not learned from
+    LOWEST, HIGHEST = 0.25, 400.0
+    CHUNK = 0.5  # seconds
+    LONG, SHORT = 120, 8  # chunks: one minute, four seconds
+    SMOOTH = 1.0  # seconds to glide to a new gain, so a change never looks like a beat
+
+    def __init__(self):
+        self.gain = 1.0
+        self._chunks: deque[float] = deque(maxlen=self.LONG)
+        self._peak = self._time = 0.0
+
+    @staticmethod
+    def _loud_part(levels) -> float:
+        return sorted(levels)[int(0.8 * (len(levels) - 1))]
+
+    def step(self, energy: float, seconds: float) -> float:
+        """Learn from one block's unscaled energy; returns the gain to use for it."""
+        if energy < self.FLOOR:
+            return self.gain
+        first = not self._chunks
+        self._peak = max(self._peak, energy)
+        self._time += seconds
+        if first or self._time >= self.CHUNK:
+            self._chunks.append(self._peak)
+            self._peak = self._time = 0.0
+        recent = list(self._chunks)
+        level = max(self._loud_part(recent), self._loud_part(recent[-self.SHORT:]))
+        want = min(self.HIGHEST, max(self.LOWEST, self.TARGET / level))
+        self.gain = want if first else self.gain + (want - self.gain) * min(1.0, seconds / self.SMOOTH)
+        return self.gain
 
 
 class AudioSource(Protocol):
@@ -221,6 +263,7 @@ class AudioMonitor:
         self._clock = clock
         self._source: AudioSource | None = None
         self._analyzer: Analyzer | None = None
+        self._gain = AutoGain()
         self._last_attempt: float | None = None
         self._lock = threading.Lock()
         self._features: AudioFeatures | None = None
@@ -261,6 +304,8 @@ class AudioMonitor:
             try:
                 self._source = self._factory()
                 self._analyzer = Analyzer(self._source.sample_rate)
+                if switching:
+                    self._gain = AutoGain()  # another device: learn its level afresh
                 self._heard_at = now
             except Exception:
                 self._source = None
@@ -279,7 +324,9 @@ class AudioMonitor:
                 self._last_attempt = None
             return False
         self._heard_at = self._clock()
-        feats = self._analyzer.process(block)
+        x = np.nan_to_num(np.asarray(block, dtype=np.float32))
+        gain = self._gain.step(float(np.sqrt(np.mean(x * x)) * 1.4142), len(x) / self._source.sample_rate)
+        feats = dataclasses.replace(self._analyzer.process(x * gain), gain=gain)
         with self._lock:
             if self._switch:
                 return False  # this block came from the device just switched away from

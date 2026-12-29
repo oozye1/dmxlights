@@ -104,7 +104,7 @@ class TrackFollower:
             self._offset, self._corr, self._pending, self._live = None, 0.0, None, deque()
             self._last_eval = -1e9
         if features is not None:
-            db = tuple(20 * np.log10(max(float(getattr(features, k)), 1e-4)) for k in BAND_KEYS)
+            db = tuple(20 * np.log10(max(float(getattr(features, k)) / features.gain, 1e-4)) for k in BAND_KEYS)
             self._live.append((now, db))
         while self._live and now - self._live[0][0] > WINDOW + 8:
             self._live.popleft()
