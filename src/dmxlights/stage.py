@@ -81,23 +81,25 @@ class OutputStage:
         par_sound: bool = False,
         builtin: Mapping | None = None,
         sweep: int = 0,
+        off: frozenset[str] = frozenset(),
     ) -> bytes:
         builtin = builtin or {}
         frame = bytearray(512)
         for pf in self._patch.fixtures:
             base = pf.address - 1
             kind = pf.profile.kind
+            dark = blackout or pf.name in off
             if kind == "head":
-                self._head(frame, base, pf, venue, heads, blackout, strobe_enabled, overrides)
-                if not blackout and builtin.get("head") in HEAD_MACRO:
+                self._head(frame, base, pf, venue, heads, dark, strobe_enabled, overrides)
+                if not dark and builtin.get("head") in HEAD_MACRO:
                     frame[base + pf.profile.offset("macro")] = HEAD_MACRO[builtin["head"]]
             elif kind == "laser":
-                self._laser(frame, base, pf, venue, laser_on and not blackout, dance, builtin, sweep)
+                self._laser(frame, base, pf, venue, laser_on and not dark, dance, builtin, sweep)
             elif kind == "par":
-                if not blackout:
+                if not dark:
                     self._par(frame, base, pf, heads.get(pf.name, HeadIntent()), strobe_enabled)
                     self._apply_overrides(frame, base, pf, overrides)
-            elif not blackout:
+            elif not dark:
                 if par_sound and pf.name == "par":
                     frame[base + pf.profile.offset(PAR_SOUND_CHANNEL)] = PAR_SOUND_VALUE
                 self._apply_overrides(frame, base, pf, overrides)

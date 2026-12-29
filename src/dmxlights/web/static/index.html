@@ -55,6 +55,8 @@
       <button id="laser">Laser OFF</button>
       <button id="blackout">Blackout</button>
     </div>
+    <div class="row" id="lights"><span class="muted">Lights</span></div>
+    <div id="lightsMsg" class="bad"></div>
     <div class="row">
       <span class="muted">Mode</span>
       <button data-mode="auto" class="mode">Auto (music)</button>
@@ -147,6 +149,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const LASER_FIELDS = [["colour",127],["rotation",127],["h_flip",127],["v_flip",127],["dots_lines",255]];  // under "More settings"
+const LIGHT_NAMES = {head1: "Head 1", head2: "Head 2", par: "Old par", par2: "AIMKAP 1", par3: "AIMKAP 2"};
 let state = null, builtFixtures = false;
 
 async function api(path, body) {
@@ -167,6 +170,7 @@ async function refresh() {
 
 function render(seq) {
   const s = state;
+  if (!builtFixtures) buildFixtureUi();
   $("status").textContent = "adapter reconnects: " + s.adapter_reconnects;
   $("status").className = s.adapter_reconnects ? "warn muted" : "muted";
   $("laser").textContent = s.laser_on ? "LASER ON (click to switch off)" : "Laser OFF (click to switch on)";
@@ -177,6 +181,11 @@ function render(seq) {
   $("strobe").checked = s.strobe_enabled;
   $("dance").checked = s.dance;
   $("sweep").value = s.sweep || "";
+  document.querySelectorAll(".light").forEach((b) => {
+    const off = s.off.includes(b.dataset.light);
+    b.classList.toggle("active", !off);
+    b.textContent = b.dataset.label + (off ? ": OFF" : ": on");
+  });
   $("simulated").hidden = !s.simulated;
   if ($("monitor").open) refreshMonitor();
   const t = s.track;
@@ -190,7 +199,6 @@ function render(seq) {
   $("manual").textContent = ov.length ? "MANUAL CONTROL ACTIVE on " + ov.join(", ") + " - press Done to hand the heads back to the music." : "";
   const a = s.audio;
   $("audioText").textContent = a ? "listening (level x" + (a.gain || 1).toFixed(a.gain < 10 ? 1 : 0) + ")" : "no sound from this source (heads run the calm look)";
-  if (!builtFixtures) buildFixtureUi();
   const head = $("setupHead").value, hc = s.venue.heads[head] || {};
   if (document.activeElement !== $("invPan")) $("invPan").checked = !!hc.invert_pan;
   if (document.activeElement !== $("invTilt")) $("invTilt").checked = !!hc.invert_tilt;
@@ -215,6 +223,14 @@ function buildFixtureUi() {
   for (const f of state.fixtures) {
     if (f.kind === "head") $("setupHead").add(new Option(f.name, f.name));
     if (f.kind !== "laser") $("exFixture").add(new Option(f.name, f.name));
+  }
+  for (const f of state.fixtures.filter((x) => x.kind !== "laser")) {
+    const b = document.createElement("button");
+    b.className = "light"; b.dataset.light = f.name; b.dataset.label = LIGHT_NAMES[f.name] || f.name;
+    b.onclick = () => post("/api/fixture", {fixture: f.name, on: state.off.includes(f.name)})
+      .then(() => { $("lightsMsg").textContent = ""; refresh(); })
+      .catch((e) => { $("lightsMsg").textContent = "NOT changed: " + e.message; });
+    $("lights").append(b);
   }
   const lf = $("laserFields"); const cur = state.venue.laser;
   for (const [name, top] of LASER_FIELDS) {

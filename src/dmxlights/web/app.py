@@ -66,6 +66,11 @@ class DeviceBody(BaseModel):
     device: str | None = None
 
 
+class FixtureBody(BaseModel):
+    fixture: str
+    on: bool
+
+
 class SweepBody(BaseModel):
     mode: str | None = None
 
@@ -190,6 +195,13 @@ def create_app(
         control.set_dance(body.on)
         return control.snapshot()
 
+    @app.post("/api/fixture")
+    def fixture_switch(body: FixtureBody) -> dict:
+        if fixture_or_404(body.fixture).profile.kind == "laser":
+            raise HTTPException(400, "the laser has its own switch")
+        control.set_fixture(body.fixture, body.on)
+        return control.snapshot()
+
     @app.post("/api/sweep")
     def sweep(body: SweepBody) -> dict:
         try:
@@ -231,6 +243,8 @@ def create_app(
         pf = fixture_or_404(body.fixture)
         if pf.profile.kind == "laser":
             raise HTTPException(403, "the laser cannot be driven from the explorer")
+        if body.fixture in control.off:
+            raise HTTPException(409, f"{body.fixture} is switched off: switch it on first")
         if body.channel not in pf.profile.channels:
             raise HTTPException(404, f"unknown channel {body.channel!r}")
         if body.channel == "strobe" and not control.strobe_enabled:

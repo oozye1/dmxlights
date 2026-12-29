@@ -62,6 +62,7 @@ class Engine:
             venue, {**heads, **pars}, self.control.laser_on, self.control.blackout,
             self.control.strobe_enabled, self.control.overrides(), dance=dance,
             par_sound=self.control.mode == "auto", builtin=self.control.builtin(), sweep=sweep,
+            off=self.control.off,
         )
         self.buf.write(frame, now)
         self.buf.ack_reconnects(self._reconnects_seen)

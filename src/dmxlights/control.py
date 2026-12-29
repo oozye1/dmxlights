@@ -23,6 +23,7 @@ class ControlState:
         self._sweep: str | None = None  # laser aim effect: off at every start, never saved
         self._builtin = dict(_NO_BUILTIN)  # the devices' own modes: off at every start, never saved
         self._overrides: dict[str, dict[str, int]] = {}
+        self._off: set[str] = set()  # lights switched off by hand: all on at every start, never saved
         self._page_seen_at: float | None = None
 
     # -- read-only views -----------------------------------------------------
@@ -119,6 +120,20 @@ class ControlState:
         with self._lock:
             self._dance = bool(on)  # never touches the laser switch
 
+    # -- one light on or off (the laser has its own switch) --------------------
+    def set_fixture(self, name: str, on: bool) -> None:
+        with self._lock:
+            if on:
+                self._off.discard(name)
+            else:
+                self._off.add(name)
+                self._overrides.pop(name, None)  # it must not come back on at an old slider
+
+    @property
+    def off(self) -> frozenset[str]:
+        with self._lock:
+            return frozenset(self._off)
+
     # -- overrides (explorer / set-up sliders) -------------------------------
     def set_override(self, fixture: str, channel: str, value: int) -> None:
         v = int(min(255, max(0, value)))
@@ -156,6 +171,7 @@ class ControlState:
                 "strobe_enabled": self._strobe,
                 "dance": self._dance,
                 "sweep": self._sweep,
+                "off": sorted(self._off),
                 "builtin": dict(self._builtin),
                 "page_seen": self._page_seen_at is not None,
             }
