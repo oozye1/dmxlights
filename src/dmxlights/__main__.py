@@ -99,6 +99,10 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("probe", help="list attached FTDI DMX adapters")
     sub.add_parser("devices", help="list audio loopback devices")
+    an = sub.add_parser("analyse", help="analyse tracks once (tempo, beats, energy, drops) for the light show")
+    an.add_argument("folders", nargs="+", help="music folders (searched recursively)")
+    an.add_argument("--out", default="analysis", help="where the analysis files go")
+    an.add_argument("--jobs", type=int, default=2, help="tracks analysed at the same time")
     run = sub.add_parser("run", help="start the controller")
     run.add_argument("--audio-device", default=None, help="part of the output device name to capture")
     run.add_argument("--port", type=int, default=8765)
@@ -107,6 +111,11 @@ def main(argv: list[str] | None = None) -> int:
         return _probe()
     if args.cmd == "devices":
         return _devices()
+    if args.cmd == "analyse":
+        from .analysis import analyse_folders
+
+        print(analyse_folders(args.folders, args.out, jobs=args.jobs))
+        return 0
     if args.cmd == "run":
         return _run(args.audio_device, args.port)
     return 2

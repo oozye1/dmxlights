@@ -9,6 +9,7 @@ dependencies = [
     "uvicorn",
     "pyaudiowpatch",
     "ftd2xx",
+    "miniaudio",
 ]
 
 [project.optional-dependencies]
