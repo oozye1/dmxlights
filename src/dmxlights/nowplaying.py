@@ -16,9 +16,13 @@ import numpy as np
 from . import analysis
 
 _TAG = re.compile(r"<(\w+)>(.*?)</\1>")
-LOCK_CORR = 0.7  # live loudness must match the saved map this well before the position is corrected
+LOCK_NEAR = 0.72  # match needed within NEAR seconds of where the history clock says we are
+LOCK_FAR = 0.85  # match needed to jump somewhere else in the track (the DJ cued or seeked)
+FAR_MARGIN = 0.1  # and it must beat the best match near the clock by this much
+NEAR = 20
 WINDOW = 30  # seconds of live sound compared
-SEARCH_LOCKED = 15  # seconds either side of the current position once locked; the whole track before that
+SEARCH_LOCKED = 15  # seconds either side of the current position once locked
+BAND_KEYS = ("bass", "mid", "high", "energy")
 EVAL_EVERY = 2.0
 
 
@@ -84,7 +88,7 @@ class TrackFollower:
         self._offset: float | None = None  # track position minus monotonic time, once locked
         self._corr = 0.0
         self._pending: float | None = None  # a lock candidate waiting for a second agreeing look
-        self._live: deque[tuple[float, float]] = deque()  # (mono time, level in dB)
+        self._live: deque[tuple[float, tuple]] = deque()  # (mono time, bass/mid/high/overall level in dB)
         self._last_eval = -1e9
         self._now = 0.0
 
@@ -100,8 +104,8 @@ class TrackFollower:
             self._offset, self._corr, self._pending, self._live = None, 0.0, None, deque()
             self._last_eval = -1e9
         if features is not None:
-            level = float(features.energy)
-            self._live.append((now, 20 * np.log10(max(level, 1e-4))))
+            db = tuple(20 * np.log10(max(float(getattr(features, k)), 1e-4)) for k in BAND_KEYS)
+            self._live.append((now, db))
         while self._live and now - self._live[0][0] > WINDOW + 8:
             self._live.popleft()
         if self._data and now - self._last_eval >= EVAL_EVERY:
@@ -111,33 +115,61 @@ class TrackFollower:
     def _clock_position(self, now: float) -> float:
         return self._epoch() - self._played.start
 
+    def _map(self) -> np.ndarray:
+        """The saved map as channels x seconds (dB bands), or the 0-1 energy curve for older analysis files."""
+        bands = self._data.get("bands")
+        if bands and all(k in bands for k in BAND_KEYS):
+            return np.array([bands[k] for k in BAND_KEYS], dtype=np.float64)
+        return np.asarray(self._data["energy"], dtype=np.float64)[None, :]
+
     def _align(self, now: float) -> None:
-        energy = np.asarray(self._data["energy"], dtype=np.float64)
+        saved = self._map()
         if len(self._live) < 10 or now - self._live[0][0] < WINDOW - 2:
             return
         secs = np.floor(np.array([t for t, _ in self._live]) - (now - WINDOW)).astype(int)
-        db = np.array([v for _, v in self._live])
-        live = np.array([db[secs == s].mean() if (secs == s).any() else np.nan for s in range(1, WINDOW + 1)])
-        if np.isnan(live).any() or live.std() < 1.0:
-            return  # silence, or a flat signal that cannot be lined up
+        raw = np.array([v for _, v in self._live])  # samples x 4
+        live = np.full((4, WINDOW), np.nan)
+        for sec in range(1, WINDOW + 1):
+            m = secs == sec
+            if m.any():
+                live[:, sec - 1] = raw[m].mean(axis=0)
+        if np.isnan(live[0]).sum() > 3:
+            return
+        for row in live:  # fill the odd missing second
+            bad = np.isnan(row)
+            if bad.any():
+                row[bad] = np.interp(np.flatnonzero(bad), np.flatnonzero(~bad), row[~bad])
+        if saved.shape[0] == 1:
+            live = live[3:4]  # older analysis files only have the overall level
+        if live.std(axis=1).max() < 1.0:
+            return  # silence or a flat signal cannot be lined up
         locked = self._offset is not None
-        centre = int(self._offset + now) if locked else 0
-        span = range(max(0, centre - SEARCH_LOCKED), centre + SEARCH_LOCKED + 1) if locked else range(len(energy))
+        centre = (self._offset + now) if locked else self._clock_position(now)
         scores = {}
-        for q in span:
-            lo = q - WINDOW + 1
-            if lo >= 0 and q < len(energy):
-                scores[q] = _corr(live, energy[lo:q + 1])
+        for q in range(WINDOW - 1, saved.shape[1]):
+            seg = saved[:, q - WINDOW + 1:q + 1]
+            scores[q] = float(np.mean([_corr(live[c], seg[c]) for c in range(live.shape[0])]))
         if not scores:
             return
-        best_q = max(scores, key=scores.get)
-        best = scores[best_q]
-        rest = [c for q, c in scores.items() if abs(q - best_q) > 5]
-        unique = not rest or best - max(rest) >= 0.1
-        if best >= LOCK_CORR and best - float(np.median(list(scores.values()))) >= 0.3 and unique:
-            offset = best_q - now
-            if locked or (self._pending is not None and abs(offset - self._pending) <= 2.0):
-                self._offset, self._corr, self._pending = offset, best, None
+        reach = SEARCH_LOCKED if locked else NEAR
+        near = {q: c for q, c in scores.items() if abs(q - centre) <= reach}
+        if not near:
+            return
+        near_q = max(near, key=near.get)
+        far_q = max((q for q in scores if abs(q - centre) > reach), key=scores.get, default=None)
+        median = float(np.median(list(scores.values())))
+        choice = None
+        if near[near_q] >= (0.6 if locked else LOCK_NEAR) and near[near_q] - median >= 0.3:
+            choice = near_q
+        if far_q is not None and scores[far_q] >= LOCK_FAR and scores[far_q] - near[near_q] >= FAR_MARGIN \
+                and scores[far_q] - median >= 0.3:
+            choice = far_q
+        if choice is not None:
+            offset = choice - now
+            if locked and choice == near_q:
+                self._offset, self._corr, self._pending = offset, scores[choice], None
+            elif self._pending is not None and abs(offset - self._pending) <= 2.0:
+                self._offset, self._corr, self._pending = offset, scores[choice], None
             else:
                 self._pending = offset  # needs the next look to agree
         else:

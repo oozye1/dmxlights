@@ -165,3 +165,19 @@ def dotted_feel_track(bpm, seconds=90, seed=3):
 def test_dotted_feel_is_not_mistaken_for_a_faster_tempo():
     for bpm in (92, 98, 100):
         assert abs(analysis.analyse_samples(dotted_feel_track(bpm), SR)["bpm"] - bpm) < 1.5, bpm
+
+
+def test_analysis_has_per_second_band_levels_matching_the_live_analyser(result):
+    from dmxlights.audio import Analyzer
+
+    out, _, _, _ = result
+    bands = out["bands"]
+    assert set(bands) == {"bass", "mid", "high", "energy"}
+    assert all(len(v) == len(out["energy"]) for v in bands.values())
+    # the same numbers the live analyser produces for a stretch of the same audio, in dB
+    x = make_track()[0]
+    an, blocks = Analyzer(SR), []
+    for i in range(30 * SR, 31 * SR - 1024, 1024):
+        blocks.append(an.process(x[i:i + 1024]))
+    live_bass_db = 20 * np.log10(max(1e-4, float(np.mean([b.bass for b in blocks]))))
+    assert abs(bands["bass"][30] - live_bass_db) < 3.0

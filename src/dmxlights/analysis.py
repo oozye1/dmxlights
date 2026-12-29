@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-VERSION = 1
+VERSION = 2
 ANALYSIS_SR = 22050
 N_FFT = 512
 HOP = 256
@@ -182,10 +182,29 @@ def _downbeat_indices(strength: np.ndarray, half: int = 16) -> np.ndarray:
     return np.flatnonzero(np.arange(n) % 4 == phase)
 
 
+def _band_levels(x: np.ndarray, seconds: int) -> dict:
+    """Per-second bass / mid / high / overall level in dB, from the same analyser the live audio goes through,
+    so the live sound can be lined up against it."""
+    from .audio import Analyzer
+
+    an = Analyzer(ANALYSIS_SR)
+    rows: list[list] = [[] for _ in range(seconds)]
+    for i in range(0, len(x) - 1023, 1024):
+        f = an.process(x[i:i + 1024])
+        rows[min(seconds - 1, i // ANALYSIS_SR)].append((f.bass, f.mid, f.high, f.energy))
+    out = {k: [] for k in ("bass", "mid", "high", "energy")}
+    for r in rows:
+        mean = np.mean(r, axis=0) if r else np.zeros(4)
+        for k, v in zip(out, mean):
+            out[k].append(round(float(20 * np.log10(max(1e-4, v))), 1))
+    return out
+
+
 # -- public ------------------------------------------------------------------
 def _empty(duration: float) -> dict:
     return {"bpm": 0.0, "beats": [], "downbeats": [], "energy": [0.0] * int(math.ceil(duration)),
-            "bass": [0.0] * int(math.ceil(duration)), "events": [], "duration": round(duration, 3)}
+            "bass": [0.0] * int(math.ceil(duration)), "events": [], "duration": round(duration, 3),
+            "bands": {k: [-80.0] * int(math.ceil(duration)) for k in ("bass", "mid", "high", "energy")}}
 
 
 def analyse_samples(samples: np.ndarray, sr: int = ANALYSIS_SR) -> dict:
@@ -196,7 +215,7 @@ def analyse_samples(samples: np.ndarray, sr: int = ANALYSIS_SR) -> dict:
     peak = float(np.percentile(np.abs(x), 99.9)) if len(x) else 0.0
     if duration < 4.0 or peak < 1e-5:
         return _empty(duration)
-    x = x / peak
+    raw, x = x, x / peak
     mag = _stft_mag(x)
     env = _onset_envelope(mag) + _onset_envelope(mag, 1, 5)  # whole spectrum plus the kick
     bpm = _tempo(env)
@@ -210,7 +229,8 @@ def analyse_samples(samples: np.ndarray, sr: int = ANALYSIS_SR) -> dict:
     energy = _db_level(np.array([_rms(x, s, s + 1) for s in range(seconds)]))
     bass = _db_level(per_second(low))
     out = {"bpm": 0.0, "beats": [], "downbeats": [], "energy": [round(float(e), 3) for e in energy],
-           "bass": [round(float(b), 3) for b in bass], "events": [], "duration": round(duration, 3)}
+           "bass": [round(float(b), 3) for b in bass], "events": [], "duration": round(duration, 3),
+           "bands": _band_levels(raw, seconds)}
     if bpm <= 0:
         return out
     beats = _track_beats(env, bpm)

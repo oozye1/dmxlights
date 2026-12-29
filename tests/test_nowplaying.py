@@ -150,3 +150,68 @@ def test_new_track_resets_the_lock(tmp_path):
 def test_nothing_playing_gives_no_state(tmp_path):
     fx = Fixture(tmp_path)
     assert fx.follower().state() is None
+
+
+# -- repeating sections and band levels -----------------------------------------
+def banded_analysis(seconds=300, seed=4, repeat=None):
+    """Track map with bass/mid/high/overall dB per second. `repeat=(src, dst, n)` copies n seconds so two spots look alike."""
+    a = make_analysis(seconds, seed)
+    rng = np.random.default_rng(seed + 1)
+    base = np.array(a["energy"]) * 15 - 15
+    bands = {"energy": base - 6, "bass": base - 10 + rng.normal(0, 1.5, seconds).cumsum() * 0.2,
+             "mid": base - 14 + rng.normal(0, 2, seconds).cumsum() * 0.2, "high": base - 20 + rng.normal(0, 3, seconds)}
+    if repeat:
+        src, dst, n = repeat
+        for k in bands:
+            bands[k][dst:dst + n] = bands[k][src:src + n] + rng.normal(0, 0.3, n)
+    a["bands"] = {k: [float(x) for x in v] for k, v in bands.items()}
+    if repeat:
+        src, dst, n = repeat
+        en = np.array(a["energy"])
+        en[dst:dst + n] = en[src:src + n]
+        a["energy"] = [float(x) for x in en]
+    return a
+
+
+class BandFeats:
+    def __init__(self, bands, pos, rng):
+        i = int(pos) % len(bands["energy"])
+        amp = lambda k, off: 10 ** ((bands[k][i] + rng.normal(0, 0.8) + off) / 20)
+        self.bass, self.mid, self.high, self.energy, self.beat = amp("bass", 5), amp("mid", 5), amp("high", 5), amp("energy", 5), False
+
+
+def run_banded(tmp_path, repeat=None, true_offset=0.0, seconds=45, started_ago=0.0):
+    fx = Fixture(tmp_path)
+    fx.a = banded_analysis(repeat=repeat)
+    import json
+    (fx.dir / (analysis.hashlib.sha1(b"t.mp3|1000").hexdigest()[:20] + ".json")).write_text(json.dumps(fx.a))
+    fx.play(fx.epoch - started_ago)
+    f = fx.follower()
+    start = fx.epoch
+    for k in range(int(seconds * 30)):
+        now = k / 30
+        fx.epoch = start + now
+        f.update(now, BandFeats(fx.a["bands"], now + true_offset, fx.rng))
+    return f.state()
+
+
+def test_band_levels_lock_after_a_jump(tmp_path):
+    s = run_banded(tmp_path, true_offset=120.0)
+    assert s["confidence"] >= 0.7 and abs(s["position"] - (45 + 120)) < 1.5
+
+
+def test_a_repeated_section_does_not_steal_the_lock_from_the_clock(tmp_path):
+    # seconds 20-80 recur at 230-290; the DJ plays straight from the start, so the clock (45 s) is right
+    s = run_banded(tmp_path, repeat=(20, 230, 60), true_offset=0.0, seconds=45)
+    assert abs(s["position"] - 45) < 1.5 and s["confidence"] >= 0.7
+
+
+def test_a_repeated_section_still_locks_to_the_nearer_copy_after_a_small_nudge(tmp_path):
+    s = run_banded(tmp_path, repeat=(20, 230, 60), true_offset=8.0, seconds=45)  # nudged 8 s ahead
+    assert abs(s["position"] - 53) < 1.5 and s["confidence"] >= 0.7
+
+
+def test_the_clock_breaks_a_tie_between_identical_sections_even_when_the_later_copy_is_right(tmp_path):
+    # the track started 225 s ago and has played straight: 270 s in. The same music also sits at 60-80 s.
+    s = run_banded(tmp_path, repeat=(20, 230, 60), true_offset=225.0, seconds=45, started_ago=225.0)
+    assert abs(s["position"] - 270) < 1.5 and s["confidence"] >= 0.7
