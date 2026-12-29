@@ -89,7 +89,7 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
                 if not sender.is_alive()
                 else "DMX ADAPTER NOT FOUND: the lights are getting nothing. Check the USB lead; it reconnects by itself."
                 if not buf.connected
-                else (None if f is not None else "No audio: heads run the calm look.")
+                else (None if f is not None else "No sound: the lights run the calm look. Play something, or check the audio source.")
             ),
         }
 

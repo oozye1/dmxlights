@@ -272,3 +272,11 @@ def test_levels_feed_does_not_count_as_the_page_being_alive(tmp_path):
     c = TestClient(app, base_url="http://127.0.0.1")
     assert c.get("/api/levels").json() == {"audio": [0.1, 0.2, 0.3], "beats": 7}
     assert control.snapshot()["page_seen"] is False
+
+
+def test_every_element_the_page_script_uses_exists(env):
+    import re
+    html = env[3].get("/").text
+    used = set(re.findall(r'\$\("([A-Za-z]+)"\)', html)) | set(re.findall(r'chip\("([A-Za-z]+)"', html))
+    assert len(used) > 40 and not {i for i in used if f'id="{i}"' not in html}
+    assert re.search(r"\.pad \{ position:relative", html)  # the aiming pads need their own frame

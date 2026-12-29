@@ -3,156 +3,240 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Light Controller</title>
+<title>DJ Lights</title>
 <style>
-  :root { --bg:#111418; --panel:#1b2027; --line:#2c333d; --text:#e8ebef; --dim:#8b95a3; --accent:#4aa3ff; --danger:#ff4d4d; --ok:#38d17a; }
+  :root { --bg:#0c0e11; --panel:#14171c; --raised:#1d2127; --line:#2a2f37; --text:#eceef1; --dim:#98a1ad; --accent:#3fd0b6; --on-accent:#04201b; --danger:#ff4747; --warn:#ffc35c; --ok:#4bd68a; color-scheme: dark; }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.4 system-ui, Segoe UI, sans-serif; }
-  main { max-width: 960px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
-  h1 { font-size: 20px; margin: 0; } h2 { font-size: 15px; margin: 0 0 10px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
-  button { background:#262d37; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 14px; font:inherit; cursor:pointer; }
-  button:hover { border-color: var(--accent); }
-  button.active { background: var(--accent); color:#04111f; border-color: var(--accent); }
-  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin: 6px 0; }
-  #laser { font-size: 20px; font-weight: 700; padding: 18px 28px; min-width: 220px; }
-  #laser.on { background: var(--danger); border-color: var(--danger); color: white; }
-  #blackout.on { background: #fff; color:#000; }
-  .warn { color:#ffcb6b; } .bad { color: var(--danger); } .good { color: var(--ok); }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
+  h1 { font-size:18px; font-weight:700; margin:0; }
+  h2 { font-size:16px; font-weight:600; margin:0 0 12px; }
+  h3 { font-size:15px; font-weight:600; margin:0; }
+  main { max-width:1180px; margin:0 auto; padding:18px 20px 40px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; }
+  .two > *, label, select { min-width:0; }
+  .view { display:grid; gap:16px; grid-template-columns:minmax(0, 1fr); }
+  .two { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items:start; }
+
+  /* always in reach, whatever page is open */
+  .desk { position:sticky; top:0; z-index:10; background:var(--bg); border-bottom:1px solid var(--line); }
+  .desk > div { max-width:1180px; margin:0 auto; padding:12px 20px; display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; }
+  .desk .spacer { flex:1; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px 16px; }
+  .chip { display:inline-flex; align-items:center; gap:7px; color:var(--dim); font-size:13px; }
+  .chip::before { content:""; width:9px; height:9px; border-radius:50%; background:#4a515c; }
+  .chip.good { color:var(--text); } .chip.good::before { background:var(--ok); }
+  .chip.bad { color:var(--danger); font-weight:600; } .chip.bad::before { background:var(--danger); }
+  .chip.warn::before { background:var(--warn); }
+  .alerts { display:grid !important; gap:4px !important; padding-top:0 !important; padding-bottom:0 !important; }
+  .alerts > :not(:empty) { padding:8px 12px; margin-bottom:8px; border-radius:8px; background:var(--panel); border:1px solid currentColor; }
+  .alerts > button { justify-self:start; text-align:left; }
+
+  button { background:var(--raised); color:var(--text); border:1px solid var(--line); border-radius:8px; min-height:42px; padding:8px 16px; font:inherit; cursor:pointer; }
+  button:hover:not(:disabled) { border-color:#4b5461; }
+  button:active:not(:disabled) { transform:translateY(1px); }
+  button:disabled { opacity:.45; cursor:default; }
+  button.active { background:var(--accent); color:var(--on-accent); border-color:var(--accent); font-weight:600; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  #laser { font-weight:700; min-width:150px; min-height:48px; }
+  #laser.on { background:var(--danger); border-color:var(--danger); color:#1b0000; }
+  #blackout { font-weight:700; min-width:150px; min-height:48px; }
+  #blackout.on { background:#fff; border-color:#fff; color:#000; }
+  kbd { font-family:inherit; font-size:12px; font-weight:400; border:1px solid currentColor; border-radius:4px; padding:2px 5px; opacity:.65; margin-left:6px; }
+  .tabs { display:flex; gap:4px; }
+  .tabs button { background:none; border-color:transparent; color:var(--dim); }
+  .tabs button { white-space:nowrap; }
+  .tabs button.active { background:var(--raised); border-color:var(--line); color:var(--text); }
+
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:8px 0; }
+  .muted { color:var(--dim); font-size:14px; } .warn { color:var(--warn); } .bad { color:var(--danger); } .good { color:var(--ok); }
+  label { display:inline-flex; gap:8px; align-items:center; }
+  input[type=checkbox] { width:18px; height:18px; accent-color:var(--accent); } input[type=range] { width:220px; accent-color:var(--accent); }
+  input[type=number], input[type=text], select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; min-height:40px; max-width:100%; }
+  input[type=number] { width:84px; }
+  .grid label { white-space:nowrap; } .grid input[type=range] { flex:1; min-width:0; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:8px 16px; }
+  summary { cursor:pointer; color:var(--dim); padding:6px 0; }
+  table { border-collapse:collapse; width:100%; font-size:14px; font-variant-numeric:tabular-nums; } td { padding:5px 10px 5px 0; border-top:1px solid var(--line); }
+  p { margin:0 0 12px; max-width:70ch; }
+
+  /* one card per light; the lamp shows the colour being sent */
+  #lights { display:grid; gap:12px; grid-template-columns:repeat(auto-fill, minmax(min(100%, 165px), 1fr)); }
+  .fixture { background:var(--raised); border:1px solid var(--line); border-radius:10px; padding:14px; display:grid; gap:10px; align-content:start; }
+  .fixture header { display:flex; align-items:center; gap:12px; }
+  .fixture small { display:block; color:var(--dim); font-size:13px; }
+  .fixture .buttons { display:grid; gap:6px; }
+  .lamp { flex:none; width:44px; height:44px; border-radius:50%; border:1px solid #3a414b; background:#000; }
+  .lamp.own { background:repeating-linear-gradient(45deg, #2b3038 0 5px, #14171c 5px 10px); }
+  .fixture.off h3 { color:var(--dim); }
+
+  .audio { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-end; }
   .meter { display:flex; gap:8px; align-items:flex-end; height:90px; }
-  #fire { touch-action:none; user-select:none; font-weight:700; padding:14px 22px; }
+  .meter div { width:34px; background:var(--accent); min-height:2px; border-radius:3px 3px 0 0; }
+  .meterNames { display:flex; gap:8px; } .meterNames span { width:34px; text-align:center; font-size:12px; color:var(--dim); }
+  @media (max-width:600px) { .desk { position:static; } .desk button { flex:1; } main { padding:12px; } section { padding:14px; } }
+  #beatDot { width:44px; height:44px; border-radius:50%; background:var(--warn); opacity:.12; margin-bottom:22px; }
+  #track { font-size:17px; font-weight:600; overflow-wrap:anywhere; }
+  #fire { touch-action:none; user-select:none; font-weight:700; min-height:64px; width:100%; }
   #fire.on { background:#fff; color:#000; }
-  #beatDot { width:26px; height:26px; border-radius:50%; background:#ffcb6b; opacity:.12; }
-  .meter div { width:26px; background: var(--accent); min-height:2px; border-radius:3px 3px 0 0; }
-  label { display:inline-flex; gap:6px; align-items:center; }
-  input[type=range] { width: 220px; } input[type=number] { width: 72px; background:#0e1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px; }
-  input[type=text], select { background:#0e1115; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
-  .grid { display:grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px 16px; }
-  .muted { color: var(--dim); font-size: 13px; }
-  .pad { position:relative; margin:18px; background:#0e1115; border:1px solid var(--line); touch-action:none; user-select:none; cursor:crosshair; }
+
+  .pad { position:relative; margin:18px; background:var(--bg); border:1px solid var(--line); border-radius:4px; touch-action:none; user-select:none; cursor:crosshair; }
   #headPad { aspect-ratio: 8 / 5; }
   #laserPad { aspect-ratio: 1; max-width: 420px; }
   .cross { position:absolute; width:28px; height:28px; margin:-14px; pointer-events:none; }
   .cross::before, .cross::after { content:""; position:absolute; background:var(--danger); }
   .cross::before { left:12px; width:4px; height:28px; } .cross::after { top:12px; height:4px; width:28px; }
-  summary { cursor:pointer; color: var(--dim); }
-  .box { position:absolute; border:2px solid var(--accent); background:rgba(74,163,255,.12); pointer-events:none; }
+  .box { position:absolute; border:2px solid var(--accent); background:rgba(63,208,182,.12); pointer-events:none; }
   .box.unsaved { border-style:dashed; }
   .handle { position:absolute; width:32px; height:32px; margin:-16px; border-radius:50%; background:var(--accent); border:3px solid #fff; z-index:2; cursor:grab; pointer-events:auto; }
   [data-corner=tl] { left:0; top:0; } [data-corner=tr] { left:100%; top:0; } [data-corner=bl] { left:0; top:100%; } [data-corner=br] { left:100%; top:100%; }
-  .dot { position:absolute; width:18px; height:18px; margin:-9px; border-radius:50%; background:#ffcb6b; z-index:3; cursor:move; }  /* above the handles, so it can always be grabbed */
+  .dot { position:absolute; width:18px; height:18px; margin:-9px; border-radius:50%; background:var(--warn); z-index:3; cursor:move; }  /* above the handles, so it can always be grabbed */
 </style>
 </head>
 <body>
+<div class="desk">
+  <div>
+    <h1>DJ Lights</h1>
+    <nav class="tabs" aria-label="Pages">
+      <button data-tab="live" class="active">Live</button>
+      <button data-tab="setup">Set-up</button>
+      <button data-tab="tools">Tools</button>
+    </nav>
+    <div class="chips"><span id="status" class="chip">Connecting</span><span id="chipDmx" class="chip">Adapter</span><span id="chipAudio" class="chip">Sound</span></div>
+    <span class="spacer"></span>
+    <button id="laser">Laser OFF</button>
+    <button id="blackout">Blackout<kbd>Space</kbd></button>
+  </div>
+  <div class="alerts">
+    <div id="simulated" class="warn" hidden>SIMULATION: nothing is sent to the lights.</div>
+    <div id="warning" class="warn" role="alert"></div>
+    <button id="manual" class="bad" hidden></button>
+  </div>
+</div>
 <main>
-  <header class="row" style="justify-content:space-between">
-    <h1>Light Controller</h1>
-    <div id="status" class="muted">connecting…</div>
-  </header>
-  <div id="simulated" class="warn" hidden>SIMULATION: nothing is sent to the lights.</div>
-
-  <section>
-    <h2>Live</h2>
-    <div class="row">
-      <button id="laser">Laser OFF</button>
-      <button id="blackout">Blackout</button>
+  <div class="view" data-view="live">
+    <section>
+      <h2>Lights</h2>
+      <div id="lights"></div>
+      <div id="lightsMsg" class="bad" role="alert"></div>
+    </section>
+    <div class="two">
+      <section>
+        <h2>Show</h2>
+        <div class="row">
+          <button data-mode="auto" class="mode">Auto (music)</button>
+          <button data-mode="calm" class="mode">Calm</button>
+        </div>
+        <div class="row">
+          <label>Laser beam <select id="sweep" title="Swings the beam sideways around your set-up aim point. Keep that aim above head height."><option value="">Still</option><option value="sweep">Sweep</option><option value="fan">Fan</option></select></label>
+          <label><input type="checkbox" id="dance"> Laser dance</label>
+        </div>
+      </section>
+      <section>
+        <h2>Strobe</h2>
+        <div class="row"><label><input type="checkbox" id="strobe"> Strobe allowed</label></div>
+        <button id="fire" disabled>HOLD TO STROBE</button>
+        <p class="muted" style="margin:10px 0 0">3 seconds at most, then a 5 second rest.</p>
+      </section>
     </div>
-    <div class="row" id="lights"><span class="muted">Lights</span></div>
-    <div class="row" id="strobes"><span class="muted">Strobe</span><label><input type="checkbox" id="strobe"> Strobe allowed</label>
-      <button id="fire" disabled title="One short burst: 3 seconds at most, then a 5 second rest">HOLD TO STROBE</button></div>
-    <div id="lightsMsg" class="bad"></div>
-    <div class="row">
-      <span class="muted">Mode</span>
-      <button data-mode="auto" class="mode">Auto (music)</button>
-      <button data-mode="calm" class="mode">Calm</button>
-      <label><input type="checkbox" id="dance"> Laser dance</label>
-      <select id="sweep" title="Swings the beam sideways around your set-up aim point. Keep that aim above head height."><option value="">Beam: still</option><option value="sweep">Beam: sweep</option><option value="fan">Beam: fan</option></select>
-    </div>
-    <div class="row"><span class="muted">Audio</span>
-      <div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
-      <div id="beatDot" title="flashes on every beat the lights hear"></div>
-      <span id="audioText" class="muted"></span></div>
-    <div class="row"><span class="muted">Now playing</span><span id="track" class="muted">nothing detected</span></div>
-    <div class="row"><label>Audio source <select id="audioDevice"></select></label>
-      <span id="audioMsg" class="muted">Pick what your DJ software plays through, then play a track.</span></div>
-    <div id="warning" class="warn"></div>
-    <div id="manual" class="bad"></div>
-  </section>
-
-  <section id="builtin">
-    <h2>Built-in modes</h2>
-    <p class="warn">The lights' own programmes. <b>They ignore your movement limits</b>: heads can swing anywhere and the laser's beams can leave the safe area. Use them only with the beams aimed safely. Blackout, laser off or closing the page switches them off.</p>
-    <label><input type="checkbox" id="biOk"> I understand: use built-in modes</label>
-    <div class="row"><span class="muted">Moving heads</span>
-      <button data-bi="head:random" class="bi">Random self-drive</button>
-      <button data-bi="head:voice" class="bi">Voice self-drive</button>
-      <button data-bi="head:" class="bi">Off</button></div>
-    <div class="row"><span class="muted">Laser (needs the Laser switch on)</span>
-      <button data-bi="laser:auto" class="bi">Auto</button>
-      <button data-bi="laser:sound" class="bi">Sound</button>
-      <label>Programme <select id="biProg"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
-      <button data-bi="laser:" class="bi">Off</button></div>
-    <div id="biMsg" class="warn"></div>
-  </section>
-
-  <section>
-    <h2>Set-up: head limits</h2>
-    <p class="muted">Press Beam on, drag the yellow dot to move the head, and drag the blue corners to set the limits. Both heads share one box. Pan goes across, tilt goes down. Press Done when finished.</p>
-    <div class="row">
-      <label>Head <select id="setupHead"></select></label>
-      <button id="beam">Beam on</button>
-      <button id="testLimits">Test limits</button>
-      <button id="done">Done</button>
-    </div>
-    <div id="headPad" class="pad">
-      <div id="headBox" class="box unsaved">
-        <div class="handle" data-corner="tl"></div><div class="handle" data-corner="tr"></div>
-        <div class="handle" data-corner="bl"></div><div class="handle" data-corner="br"></div>
+    <section>
+      <h2>Music</h2>
+      <div class="two">
+        <div class="audio">
+          <div><div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
+            <div class="meterNames"><span>Bass</span><span>Mid</span><span>High</span></div></div>
+          <div id="beatDot" title="Flashes on every beat the lights hear"></div>
+          <span id="audioText" class="muted" style="margin-bottom:22px"></span>
+        </div>
+        <div>
+          <div id="track">Nothing detected</div>
+          <div id="trackInfo" class="muted"></div>
+          <div class="row" style="margin-top:14px"><label>Audio source <select id="audioDevice"></select></label></div>
+          <div id="audioMsg" class="muted">Pick what your DJ software plays through, then play a track.</div>
+        </div>
       </div>
-      <div id="headDot" class="dot"></div>
+    </section>
+  </div>
+
+  <div class="view" data-view="setup" hidden>
+    <section>
+      <h2>Venues</h2>
+      <div class="row">
+        <input type="text" id="venueName" placeholder="Venue name" aria-label="Venue name" maxlength="40">
+        <button id="venueSave">Save</button>
+        <span id="saveMsg"></span>
+      </div>
+      <div class="row"><select id="venueList" aria-label="Saved venues"></select><button id="venueLoad">Load</button><span id="venueMsg" class="muted"></span></div>
+    </section>
+    <div class="two">
+      <section>
+        <h2>Head limits</h2>
+        <p class="muted">Press Beam on, drag the yellow dot to move the head, and drag the corners to set the limits. Both heads share one box. Pan goes across, tilt goes down. Press Done when finished.</p>
+        <div class="row">
+          <label>Head <select id="setupHead"></select></label>
+          <button id="beam">Beam on</button>
+          <button id="testLimits">Test limits</button>
+          <button id="done">Done</button>
+        </div>
+        <div id="headPad" class="pad">
+          <div id="headBox" class="box unsaved">
+            <div class="handle" data-corner="tl"></div><div class="handle" data-corner="tr"></div>
+            <div class="handle" data-corner="bl"></div><div class="handle" data-corner="br"></div>
+          </div>
+          <div id="headDot" class="dot"></div>
+        </div>
+        <div class="row"><label><input type="checkbox" id="invPan"> Invert pan</label>
+          <label><input type="checkbox" id="invTilt"> Invert tilt</label></div>
+        <div id="windowText" class="muted"></div>
+        <div id="headMsg" class="warn" role="alert"></div>
+      </section>
+      <section>
+        <h2>Laser aim</h2>
+        <p class="muted">Drag the cross to aim. Changes save as you make them. The laser only fires when the Laser switch is on. Keep the beam above head height.</p>
+        <div id="laserPad" class="pad"><div id="laserCross" class="cross"></div></div>
+        <div class="row"><label>Size: big <input type="range" id="laserSize" min="0" max="63" value="0"> small</label></div>
+        <div class="row"><span>Shape</span><button id="shapePrev" aria-label="Previous shape">&lsaquo;</button><span id="shapeText">0</span><button id="shapeNext" aria-label="Next shape">&rsaquo;</button></div>
+        <details><summary>More settings</summary><div class="grid" id="laserFields"></div></details>
+        <div id="laserMsg" class="warn" role="alert"></div>
+      </section>
     </div>
-    <div class="row"><label><input type="checkbox" id="invPan"> Invert pan</label>
-      <label><input type="checkbox" id="invTilt"> Invert tilt</label></div>
-    <div id="windowText" class="muted"></div>
-    <div id="headMsg" class="warn"></div>
-  </section>
+  </div>
 
-  <section>
-    <h2>Set-up: laser</h2>
-    <p class="muted">Drag the cross to aim. Changes save as you make them. The laser only fires when the Laser switch above is on. Keep the beam above head height.</p>
-    <div id="laserPad" class="pad"><div id="laserCross" class="cross"></div></div>
-    <div class="row"><label>Size: big <input type="range" id="laserSize" min="0" max="63" value="0"> small</label></div>
-    <div class="row"><span>Shape</span><button id="shapePrev">&lsaquo;</button><span id="shapeText">0</span><button id="shapeNext">&rsaquo;</button></div>
-    <details><summary>More settings</summary><div class="grid" id="laserFields"></div></details>
-    <details id="monitor"><summary>Laser monitor: what the app is sending</summary>
-      <div id="monText" class="muted"></div>
-      <table><tbody id="monRows"></tbody></table></details>
-    <div id="laserMsg" class="warn"></div>
-  </section>
-
-  <section>
-    <h2>Channel explorer</h2>
-    <p class="muted">Find out what each channel does on a light. The laser is locked out here.</p>
-    <div class="row"><label>Fixture <select id="exFixture"></select></label><button id="exClear">Release sliders</button></div>
-    <div class="grid" id="exChannels"></div>
-  </section>
-
-  <section>
-    <h2>Venues</h2>
-    <div class="row">
-      <input type="text" id="venueName" placeholder="venue name" maxlength="40">
-      <button id="venueSave">Save</button>
-      <span id="saveMsg"></span>
-    </div>
-    <div class="row"><select id="venueList"></select><button id="venueLoad">Load</button><span id="venueMsg" class="muted"></span></div>
-  </section>
+  <div class="view" data-view="tools" hidden>
+    <section id="builtin">
+      <h2>Built-in modes</h2>
+      <p class="warn">The lights' own programmes. <b>They ignore your movement limits</b>: heads can swing anywhere and the laser's beams can leave the safe area. Use them only with the beams aimed safely. Blackout, laser off or closing the page switches them off.</p>
+      <label><input type="checkbox" id="biOk"> I understand: use built-in modes</label>
+      <div class="row"><span class="muted">Moving heads</span>
+        <button data-bi="head:random" class="bi">Random self-drive</button>
+        <button data-bi="head:voice" class="bi">Voice self-drive</button>
+        <button data-bi="head:" class="bi">Off</button></div>
+      <div class="row"><span class="muted">Laser (needs the Laser switch on)</span>
+        <button data-bi="laser:auto" class="bi">Auto</button>
+        <button data-bi="laser:sound" class="bi">Sound</button>
+        <label>Programme <select id="biProg"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+        <button data-bi="laser:" class="bi">Off</button></div>
+      <div id="biMsg" class="warn" role="alert"></div>
+    </section>
+    <section>
+      <h2>Channel explorer</h2>
+      <p class="muted">Find out what each channel does on a light. The laser is locked out here.</p>
+      <div class="row"><label>Fixture <select id="exFixture"></select></label><button id="exClear">Release sliders</button></div>
+      <div class="grid" id="exChannels"></div>
+    </section>
+    <section>
+      <details id="monitor"><summary>Laser monitor: what the app is sending</summary>
+        <div id="monText" class="muted"></div>
+        <table><tbody id="monRows"></tbody></table></details>
+    </section>
+  </div>
 </main>
 
 <script src="/pads.js"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 const LASER_FIELDS = [["colour",127],["rotation",127],["h_flip",127],["v_flip",127],["dots_lines",255]];  // under "More settings"
-const LIGHT_NAMES = {head1: "Head 1", head2: "Head 2", par: "Old par", par2: "AIMKAP 1", par3: "AIMKAP 2"};
+const LIGHT_NAMES = {head1: "Head 1", head2: "Head 2", par: "Old par", par2: "AIMKAP 1", par3: "AIMKAP 2", laser: "Laser"};
 let firing = false, state = null, builtFixtures = false;
 
 async function api(path, body) {
@@ -167,19 +251,35 @@ const throttle = (fn, ms) => { let t = 0, pending = null; return (...a) => { con
 
 async function refresh() {
   const seq = editSeq;
-  try { state = await api("/api/state"); } catch (e) { stopTest(); $("status").textContent = "no connection to the app"; $("status").className = "bad"; $("laser").textContent = "Laser state UNKNOWN (no connection)"; $("laser").classList.remove("on"); $("blackout").textContent = "Blackout (state unknown)"; return; }
+  try { state = await api("/api/state"); } catch (e) { stopTest(); showDisconnected(); return; }
   render(seq);
+}
+
+function chip(id, text, kind) { $(id).textContent = text; $(id).className = "chip " + kind; }
+
+function showDisconnected() {
+  chip("status", "App not responding: it restarts by itself, look at its window", "bad");
+  chip("chipDmx", "Adapter unknown", ""); chip("chipAudio", "Sound unknown", "");
+  $("laser").textContent = "Laser UNKNOWN"; $("laser").classList.remove("on");
+  setBlackout("Blackout?", false);
+}
+
+function setBlackout(text, on) {
+  const key = document.createElement("kbd"); key.textContent = "Space";
+  $("blackout").replaceChildren(text, key);
+  $("blackout").classList.toggle("on", on);
 }
 
 function render(seq) {
   const s = state;
   if (!builtFixtures) buildFixtureUi();
-  $("status").textContent = "adapter reconnects: " + s.adapter_reconnects;
-  $("status").className = s.adapter_reconnects ? "warn muted" : "muted";
-  $("laser").textContent = s.laser_on ? "LASER ON (click to switch off)" : "Laser OFF (click to switch on)";
+  chip("status", "App running", "good");
+  chip("chipDmx", !s.adapter ? "ADAPTER NOT FOUND" : "Adapter connected" + (s.adapter_reconnects ? " (dropped out " + s.adapter_reconnects + "x)" : ""),
+       !s.adapter ? "bad" : s.adapter_reconnects ? "warn" : "good");
+  chip("chipAudio", s.audio ? "Hearing music" : "No sound", s.audio ? "good" : "warn");
+  $("laser").textContent = s.laser_on ? "LASER ON" : "Laser OFF";
   $("laser").classList.toggle("on", s.laser_on);
-  $("blackout").textContent = s.blackout ? "Release blackout" : "Blackout";
-  $("blackout").classList.toggle("on", s.blackout);
+  setBlackout(s.blackout ? "BLACKED OUT" : "Blackout", s.blackout);
   document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === s.mode));
   $("strobe").checked = s.strobe_enabled;
   if (!firing) {
@@ -191,21 +291,24 @@ function render(seq) {
   document.querySelectorAll(".light").forEach((b) => {
     const off = s[b.dataset.list].includes(b.dataset.light);
     b.classList.toggle("active", !off && (b.dataset.list === "off" || s.strobe_enabled));  // unlit while the master is off
-    b.textContent = b.dataset.label + (off ? ": OFF" : ": on");
+    b.textContent = b.dataset.label + (b.dataset.list === "off" ? (off ? " OFF" : " on") : (off ? ": left out" : ": joins in"));
+    b.setAttribute("aria-pressed", String(!off));
+    if (b.dataset.list === "off") b.closest(".fixture").classList.toggle("off", off);
   });
   $("simulated").hidden = !s.simulated;
   if ($("monitor").open) refreshMonitor();
   const t = s.track;
-  $("track").textContent = !t ? "nothing detected"
-    : (t.artist ? t.artist + " - " : "") + t.title + (!t.analysed ? "  (not analysed: live mode)"
-      : "  | " + Math.round(t.bpm || 0) + " BPM | " + (t.confidence >= 0.7 ? "locked" : "following the clock")
-        + (t.next_event ? " | " + t.next_event.type + " in " + Math.round(t.next_event.in) + "s" : ""));
+  $("track").textContent = !t ? "Nothing detected" : (t.artist ? t.artist + " - " : "") + t.title;
+  $("trackInfo").textContent = !t ? "Play a track in VirtualDJ" : !t.analysed ? "Not analysed: the lights follow the sound"
+    : Math.round(t.bpm || 0) + " BPM, " + (t.confidence >= 0.7 ? "position locked" : "position estimated")
+      + (t.next_event ? ", " + t.next_event.type + " in " + Math.round(t.next_event.in) + "s" : "");
   document.querySelectorAll(".bi").forEach((b) => { const [d, m] = b.dataset.bi.split(":"); b.classList.toggle("active", (s.builtin[d] || "") === m && m !== ""); });
   $("warning").textContent = s.warning || "";
   const ov = Object.keys(s.overrides || {});
-  $("manual").textContent = ov.length ? "MANUAL CONTROL ACTIVE on " + ov.join(", ") + " - press Done to hand the heads back to the music." : "";
+  $("manual").textContent = ov.length ? "MANUAL CONTROL on " + ov.map((n) => LIGHT_NAMES[n] || n).join(", ") + ". Press here to hand back to the music." : "";
+  $("manual").hidden = !ov.length;
   const a = s.audio;
-  $("audioText").textContent = a ? "listening (level x" + (a.gain || 1).toFixed(a.gain < 10 ? 1 : 0) + ")" : "no sound from this source (heads run the calm look)";
+  $("audioText").textContent = a ? "Listening (level x" + (a.gain || 1).toFixed(a.gain < 10 ? 1 : 0) + ")" : "No sound from this source: the lights run the calm look";
   const head = $("setupHead").value, hc = s.venue.heads[head] || {};
   if (document.activeElement !== $("invPan")) $("invPan").checked = !!hc.invert_pan;
   if (document.activeElement !== $("invTilt")) $("invTilt").checked = !!hc.invert_tilt;
@@ -225,24 +328,38 @@ async function refreshMonitor() {
   }
 }
 
+function el(tag, className, text) { const e = document.createElement(tag); if (className) e.className = className; if (text) e.textContent = text; return e; }
+
+function lightCard(f) {
+  const card = el("div", "fixture"), top = el("header"), names = el("div"), lamp = el("div", "lamp"), buttons = el("div", "buttons");
+  const name = LIGHT_NAMES[f.name] || f.name;
+  lamp.id = "lamp_" + f.name;
+  names.append(el("h3", "", name), el("small", "", "Address " + f.address));
+  top.append(lamp, names); card.append(top, buttons);
+  const act = (request) => request.then(() => { $("lightsMsg").textContent = ""; refresh(); })
+    .catch((e) => { $("lightsMsg").textContent = name + ": " + e.message; });
+  const toggle = (label, list, path) => {  // `list`: the state's list of lights this is switched off for
+    const b = el("button", "light"); b.dataset.light = f.name; b.dataset.list = list; b.dataset.label = label;
+    b.onclick = () => act(post(path, {fixture: f.name, on: state[list].includes(f.name)}));
+    buttons.append(b);
+  };
+  if (f.kind === "laser") { buttons.append(el("span", "muted", "Use the Laser switch at the top. It is always off at start-up.")); return card; }
+  toggle("Light", "off", "/api/fixture");
+  if (f.channels.includes("strobe")) toggle("Strobe", "no_strobe", "/api/fixture/strobe");
+  if (f.kind === "generic") { buttons.append(el("span", "muted", "Runs its own sound mode in Auto.")); return card; }
+  const test = el("button", "", "Test"); test.title = "Blinks this light white for 3 seconds";
+  test.onclick = () => act(post("/api/fixture/test", {fixture: f.name}));
+  buttons.append(test);
+  return card;
+}
+
 function buildFixtureUi() {
   builtFixtures = true;
   for (const f of state.fixtures) {
-    if (f.kind === "head") $("setupHead").add(new Option(f.name, f.name));
-    if (f.kind !== "laser") $("exFixture").add(new Option(f.name, f.name));
+    if (f.kind === "head") $("setupHead").add(new Option(LIGHT_NAMES[f.name] || f.name, f.name));
+    if (f.kind !== "laser") $("exFixture").add(new Option(LIGHT_NAMES[f.name] || f.name, f.name));
   }
-  const lightButton = (f, list, path, row) => {  // `list`: the state's list of lights this is switched off for
-    const b = document.createElement("button");
-    b.className = "light"; b.dataset.light = f.name; b.dataset.list = list; b.dataset.label = LIGHT_NAMES[f.name] || f.name;
-    b.onclick = () => post(path, {fixture: f.name, on: state[list].includes(f.name)})
-      .then(() => { $("lightsMsg").textContent = ""; refresh(); })
-      .catch((e) => { $("lightsMsg").textContent = "NOT changed: " + e.message; });
-    $(row).append(b);
-  };
-  for (const f of state.fixtures.filter((x) => x.kind !== "laser")) {
-    lightButton(f, "off", "/api/fixture", "lights");
-    if (f.channels.includes("strobe")) lightButton(f, "no_strobe", "/api/fixture/strobe", "strobes");
-  }
+  for (const f of state.fixtures) $("lights").append(lightCard(f));
   const lf = $("laserFields"); const cur = state.venue.laser;
   for (const [name, top] of LASER_FIELDS) {
     const l = document.createElement("label"); l.append(name + " (0-" + top + ") ");
@@ -509,7 +626,22 @@ $("headPad").onpointermove = (ev) => { if (drag && ev.pointerId === drag.id) hea
 $("headPad").onpointerup = $("headPad").onpointercancel = $("headPad").onlostpointercapture = headDragEnd;
 
 $("laser").onclick = () => post("/api/laser", {on: !state.laser_on}).then(refresh);
-$("blackout").onclick = () => post("/api/blackout", {on: !state.blackout}).then(refresh);
+const toggleBlackout = () => post("/api/blackout", {on: !(state && state.blackout)}).catch(() => {}).then(refresh);
+$("blackout").onclick = toggleBlackout;
+// Space = blackout from anywhere, except while typing. It must not also press the button that has the focus.
+const typing = (e) => e.target.matches("input[type=text], input[type=number]");
+addEventListener("keydown", (e) => {
+  if (e.code !== "Space" || e.ctrlKey || e.altKey || e.metaKey || typing(e)) return;
+  e.preventDefault(); e.stopPropagation();
+  if (!e.repeat) toggleBlackout();
+}, true);
+addEventListener("keyup", (e) => { if (e.code === "Space" && !typing(e)) e.preventDefault(); }, true);
+document.querySelectorAll("[data-tab]").forEach((b) => b.onclick = () => {
+  document.querySelectorAll("[data-tab]").forEach((x) => x.classList.toggle("active", x === b));
+  document.querySelectorAll("[data-view]").forEach((v) => { v.hidden = v.dataset.view !== b.dataset.tab; });
+  scrollTo(0, 0);
+});
+$("manual").onclick = releaseHeads;
 document.querySelectorAll(".mode").forEach((b) => b.onclick = () => post("/api/mode", {mode: b.dataset.mode}).then(refresh));
 $("strobe").onchange = () => post("/api/strobe", {on: $("strobe").checked}).then(refresh);
 document.querySelectorAll(".bi").forEach((b) => b.onclick = () => {
@@ -553,10 +685,16 @@ let beatsSeen = null, beatGlow = 0;
 async function drawLevels() {
   let wait = 40;
   try {
-    const { audio, beats } = await api("/api/levels");
+    const { audio, beats, lights } = await api("/api/levels");
     ["mBass", "mMid", "mHigh"].forEach((id, i) => { $(id).style.height = (audio ? Math.max(2, Math.round(Math.sqrt(Math.min(1, audio[i])) * 90)) : 2) + "px"; });
     beatGlow = beatsSeen !== null && beats !== beatsSeen ? 1 : beatGlow * 0.75;
     beatsSeen = beats;
+    for (const [name, rgb] of Object.entries(lights)) {
+      const lamp = $("lamp_" + name); if (!lamp) continue;
+      lamp.classList.toggle("own", rgb === null);
+      lamp.style.backgroundColor = rgb ? `rgb(${rgb.join(",")})` : "";
+      lamp.style.boxShadow = rgb && Math.max(...rgb) > 20 ? `0 0 18px rgb(${rgb.join(",")})` : "none";
+    }
     $("beatDot").style.opacity = Math.max(0.12, beatGlow);
   } catch (e) { wait = 1000; }
   setTimeout(drawLevels, wait);
