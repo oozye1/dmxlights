@@ -1,2 +1,19 @@
-{"id": "alien_laser", "kind": "laser",
- "channels": ["mode", "pattern", "rotation", "h_flip", "v_flip", "h_pos", "v_pos", "size", "colour", "dots_lines"]}
+{
+  "id": "alien_laser",
+  "kind": "laser",
+  "channels": ["mode", "pattern", "rotation", "h_flip", "v_flip", "h_pos", "v_pos", "size", "colour", "dots_lines"],
+  "ranges": {
+    "mode": [[0, 63, "off", "Laser off"], [64, 127, "manual", "Manual (DMX)"], [128, 191, "auto", "Own auto programme"], [192, 255, "sound", "Own sound programme"]],
+    "pattern": [[0, 255, "pattern", "Pattern (51 to choose from)"]],
+    "pattern@auto": [[0, 63, "1", "Auto programme 1"], [64, 127, "2", "Auto programme 2"], [128, 191, "3", "Auto programme 3"], [192, 255, "4", "Auto programme 4"]],
+    "pattern@sound": [[0, 63, "1", "Sound programme 1"], [64, 127, "2", "Sound programme 2"], [128, 191, "3", "Sound programme 3"], [192, 255, "4", "Sound programme 4"]],
+    "rotation": [[0, 127, "position", "Fixed angle"], [128, 191, "forward", "Spinning forwards"], [192, 255, "reverse", "Spinning backwards"]],
+    "h_flip": [[0, 127, "position", "Fixed horizontal flip"], [128, 255, "speed", "Flipping horizontally"]],
+    "v_flip": [[0, 127, "position", "Fixed vertical flip"], [128, 255, "speed", "Flipping vertically"]],
+    "h_pos": [[0, 127, "position", "Fixed horizontal aim"], [128, 255, "speed", "MOVING horizontally by itself"]],
+    "v_pos": [[0, 127, "position", "Fixed vertical aim"], [128, 255, "speed", "MOVING vertically by itself"]],
+    "size": [[0, 63, "fixed", "Fixed size (larger value = smaller)"], [64, 127, "grow", "Growing"], [128, 191, "shrink", "Shrinking"], [192, 255, "zoom", "Zooming in and out"]],
+    "colour": [[0, 63, "single", "Single colour"], [64, 127, "mixed", "Mixed colours"], [128, 191, "single_auto", "Single colour, changing"], [192, 255, "auto", "Automatic colours"]],
+    "dots_lines": [[0, 127, "dots_lines", "Dots and lines"], [128, 255, "dots", "Dots only"]]
+  }
+}

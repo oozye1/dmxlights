@@ -33,9 +33,11 @@ def _devices() -> int:
     return 0
 
 
-def _run(audio_device: str | None, port: int, vdj_history: str | None = None) -> int:
+def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
+         simulate: bool = False) -> int:
     import multiprocessing
     import threading
+    import time
     from pathlib import Path
 
     from .audio import AudioChoice, AudioMonitor, LoopbackSource, list_loopback_devices
@@ -43,7 +45,8 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None) ->
     from .engine import Engine
     from .looks import LookEngine
     from .patch import default_patch
-    from .sender import FrameBuffer, sender_main
+    from .sender import FrameBuffer, frame_for_wire, sender_main
+    from .simulator import find_laser
     from .stage import OutputStage
     from .venue import VenueStore
     from .web.app import create_app, serve
@@ -59,7 +62,9 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None) ->
     engine = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(), buf)
 
     stop_proc = multiprocessing.Event()
-    sender = multiprocessing.Process(target=sender_main, args=(buf, patch.channels_used, stop_proc), daemon=True)
+    sim_log = str(data_dir / "laser_sim.csv") if simulate else None
+    sender = multiprocessing.Process(target=sender_main, daemon=True,
+                                     args=(buf, patch.channels_used, stop_proc, sim_log))
     stop = threading.Event()
 
     follower = None
@@ -76,6 +81,7 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None) ->
             "audio": None if f is None else {"bass": f.bass, "mid": f.mid, "high": f.high, "energy": f.energy},
             "track": follower.state() if follower else None,
             "adapter_reconnects": buf.reconnects,
+            "simulated": simulate,
             "warning": engine.warning() or (
                 "DMX sender process has stopped - no light output. Restart the app."
                 if not sender.is_alive()
@@ -83,11 +89,18 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None) ->
             ),
         }
 
-    app = create_app(control, store, patch, data_dir / "venues", status, audio=choice)
+    laser = find_laser(patch)
+
+    def monitor() -> dict:
+        return laser.decode(frame_for_wire(buf, time.monotonic(), patch.channels_used))
+
+    app = create_app(control, store, patch, data_dir / "venues", status, audio=choice, monitor=monitor)
     sender.start()
     audio.start()
     thread = threading.Thread(target=engine.run, args=(stop,), name="engine", daemon=True)
     thread.start()
+    if simulate:
+        print(f"SIMULATION: the DMX adapter is not used, no light will move. Laser log: {sim_log}")
     print(f"Control page: http://127.0.0.1:{port}/   (Ctrl+C to quit; lights go dark)")
     try:
         serve(app, port=port)
@@ -116,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--audio-device", default=None, help="part of the output device name to capture")
     run.add_argument("--port", type=int, default=8765)
     run.add_argument("--vdj-history", default=None, help="VirtualDJ History folder (default: Documents\\VirtualDJ\\History)")
+    run.add_argument("--simulate", action="store_true", help="pretend laser: never touches the DMX adapter")
     args = parser.parse_args(argv)
     if args.cmd == "probe":
         return _probe()
@@ -127,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
         print(analyse_folders(args.folders, args.out, jobs=args.jobs))
         return 0
     if args.cmd == "run":
-        return _run(args.audio_device, args.port, args.vdj_history)
+        return _run(args.audio_device, args.port, args.vdj_history, args.simulate)
     return 2
 
 

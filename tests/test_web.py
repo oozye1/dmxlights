@@ -250,3 +250,16 @@ def test_state_includes_the_playing_track(tmp_path):
     http = TestClient(app, base_url="http://127.0.0.1")
     assert http.get("/api/state").json()["track"] == track
     assert 'id="track"' in http.get("/").text
+
+
+def test_laser_monitor_and_simulation_flag(env, tmp_path):
+    from dmxlights.simulator import find_laser
+    assert env[3].get("/api/laser/monitor").status_code == 404
+    assert env[3].get("/api/state").json()["simulated"] is False
+    patch = default_patch()
+    app = create_app(ControlState(), VenueStore(tmp_path / "b.json"), patch, tmp_path, lambda: {"simulated": True},
+                     monitor=lambda: find_laser(patch).decode(bytes(512)))
+    c = TestClient(app, base_url="http://127.0.0.1")
+    m = c.get("/api/laser/monitor").json()
+    assert m["emitting"] is False and len(m["channels"]) == 10
+    assert c.get("/api/state").json()["simulated"] is True

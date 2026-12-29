@@ -88,6 +88,7 @@ def create_app(
     venues_dir: Path,
     status: Callable[[], dict],
     audio: AudioChoice | None = None,
+    monitor: Callable[[], dict] | None = None,
 ) -> FastAPI:
     app = FastAPI(title="dmxlights")
     # blocks DNS-rebinding: a website cannot reach this API under its own hostname
@@ -136,6 +137,7 @@ def create_app(
             "venue": dataclasses.asdict(store.get()),
             "audio": st.get("audio"),
             "track": st.get("track"),
+            "simulated": bool(st.get("simulated")),
             "adapter_reconnects": st.get("adapter_reconnects", 0),
             "warning": st.get("warning") or store.warning,
             "overrides": control.overrides(),
@@ -144,6 +146,13 @@ def create_app(
                 for f in patch.fixtures
             ],
         }
+
+    @app.get("/api/laser/monitor")
+    def laser_monitor() -> dict:
+        """Read-only: the laser channels being sent now, in the manual's words."""
+        if monitor is None:
+            raise HTTPException(404, "laser monitor is not available")
+        return monitor()
 
     # -- live switches ---------------------------------------------------------
     @app.post("/api/laser")

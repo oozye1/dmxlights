@@ -46,6 +46,7 @@
     <h1>Light Controller</h1>
     <div id="status" class="muted">connecting…</div>
   </header>
+  <div id="simulated" class="warn" hidden>SIMULATION: nothing is sent to the lights.</div>
 
   <section>
     <h2>Live</h2>
@@ -113,9 +114,12 @@
     <h2>Set-up: laser</h2>
     <p class="muted">Drag the cross to aim. Changes save as you make them. The laser only fires when the Laser switch above is on. Keep the beam above head height.</p>
     <div id="laserPad" class="pad"><div id="laserCross" class="cross"></div></div>
-    <div class="row"><label>Size <input type="range" id="laserSize" min="0" max="63" value="0"></label></div>
+    <div class="row"><label>Size: big <input type="range" id="laserSize" min="0" max="63" value="0"> small</label></div>
     <div class="row"><span>Shape</span><button id="shapePrev">&lsaquo;</button><span id="shapeText">0</span><button id="shapeNext">&rsaquo;</button></div>
     <details><summary>More settings</summary><div class="grid" id="laserFields"></div></details>
+    <details id="monitor"><summary>Laser monitor: what the app is sending</summary>
+      <div id="monText" class="muted"></div>
+      <table><tbody id="monRows"></tbody></table></details>
     <div id="laserMsg" class="warn"></div>
   </section>
 
@@ -171,6 +175,8 @@ function render(seq) {
   $("strobe").checked = s.strobe_enabled;
   $("dance").checked = s.dance;
   $("sweep").value = s.sweep || "";
+  $("simulated").hidden = !s.simulated;
+  if ($("monitor").open) refreshMonitor();
   const t = s.track;
   $("track").textContent = !t ? "nothing detected"
     : (t.artist ? t.artist + " - " : "") + t.title + (!t.analysed ? "  (not analysed: live mode)"
@@ -190,6 +196,17 @@ function render(seq) {
   // a poll that started before an edit is stale: never let it move what the DJ just dragged
   if (seq === editSeq && !drag && !savesPending) syncHeadPad();
   if (seq === editSeq && !laserDrag && !savesPending && !laserTimer) syncLaser();
+}
+
+async function refreshMonitor() {
+  let m;
+  try { m = await api("/api/laser/monitor"); } catch (e) { $("monText").textContent = "Monitor not available: " + e.message; $("monRows").textContent = ""; return; }
+  $("monText").textContent = (m.emitting ? "Told to FIRE" : "Told to stay off") + " | address " + m.address + " | " + m.profile;
+  $("monRows").textContent = "";
+  for (const c of m.channels) {
+    const row = $("monRows").insertRow();
+    for (const v of [c.dmx, c.channel, c.value, m.emitting || c.channel === "mode" ? c.meaning : ""]) row.insertCell().textContent = v;
+  }
 }
 
 function buildFixtureUi() {

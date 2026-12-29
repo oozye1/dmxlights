@@ -201,12 +201,21 @@ def run_sender(
                 pass
 
 
-def sender_main(buf: FrameBuffer, channels_used: int, stop) -> None:
-    """Entry point for the sender process (must be importable for Windows spawn)."""
+def sender_main(buf: FrameBuffer, channels_used: int, stop, simulate_log: str | None = None) -> None:
+    """Entry point for the sender process (must be importable for Windows spawn).
+
+    With `simulate_log` the DMX adapter is never opened: frames go to a pretend laser.
+    """
     parent = multiprocessing.parent_process()
 
     class _Stop:
         def is_set(self) -> bool:
             return stop.is_set() or (parent is not None and not parent.is_alive())
 
-    run_sender(buf, channels_used, FtdiOpenDmxDriver, _Stop())
+    factory: Callable[[], DmxDriver] = FtdiOpenDmxDriver
+    if simulate_log is not None:
+        from .patch import default_patch
+        from .simulator import SimulatedDriver, find_laser
+
+        factory = lambda: SimulatedDriver(find_laser(default_patch()), simulate_log)  # noqa: E731
+    run_sender(buf, channels_used, factory, _Stop())

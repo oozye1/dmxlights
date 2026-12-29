@@ -57,6 +57,8 @@ class ControlState:
             if on and self._blackout:
                 return False
             self._laser_on = bool(on)
+            if not on:
+                self._sweep = None  # re-arming always starts with a still beam
             return True
 
     def reset_laser(self) -> None:

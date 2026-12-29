@@ -114,3 +114,12 @@ def test_sweep_off_at_start_and_cleared_with_the_laser():
     c.set_sweep("sweep"); c.engage_blackout(); assert c.sweep is None
     with pytest.raises(ValueError):
         c.set_sweep("wild")
+
+
+def test_laser_off_clears_the_sweep():
+    c = ControlState()
+    c.set_laser(True)
+    c.set_sweep("fan")
+    c.set_laser(False)
+    c.set_laser(True)
+    assert c.sweep is None
