@@ -14,7 +14,7 @@ PATTERNS = tuple(range(2, 256, 20))
 COLOURS = (10, 30, 50, 70, 90, 110)
 PATTERN_BEATS = 8
 COLOUR_BEATS = 4
-SMALL_SIZE = 0.6  # the smaller shape, as a fraction of the set-up size
+SMALL_SIZE = 0.4  # how far towards the smallest shape the beat jump goes (on this laser a LARGER size value is a SMALLER pattern)
 CALM_ROTATE = 8.0  # channel steps per second
 _MAX_DT = 0.25  # a stalled loop must not make the shape jump
 
@@ -54,7 +54,7 @@ class LaserDance:
             setup,
             pattern=PATTERNS[patterns % len(PATTERNS)] if patterns else setup.pattern,
             colour=COLOURS[colours % len(COLOURS)] if colours else setup.colour,
-            size=round(setup.size * SMALL_SIZE) if small else setup.size,
+            size=round(setup.size + (63 - setup.size) * SMALL_SIZE) if small else setup.size,
             rotation=_sweep(setup.rotation, self._rotation),
             h_flip=_sweep(setup.h_flip, self._h_flip),
             v_flip=_sweep(setup.v_flip, self._v_flip),

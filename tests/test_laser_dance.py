@@ -35,9 +35,9 @@ def test_values_stay_in_position_ranges():
         assert 0 <= s.pattern <= 255
 
 
-def test_size_jumps_on_beats_and_never_exceeds_setup():
-    sizes = on_beats(40, "size")
-    assert max(sizes) == 40 and min(sizes) < 40
+def test_size_jumps_on_beats_and_never_makes_the_pattern_bigger():
+    sizes = on_beats(40, "size")  # larger value = smaller pattern on this laser
+    assert min(sizes) == 40 and max(sizes) > 40 and max(sizes) <= 63
     assert all(a != b for a, b in zip(sizes, sizes[1:]))
 
 

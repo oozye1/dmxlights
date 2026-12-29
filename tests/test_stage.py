@@ -163,7 +163,12 @@ def test_dance_changes_only_animated_channels_and_keeps_limits():
     assert f[21] == 100 and f[28] == 127
     assert (f[22], f[23], f[24]) == (127, 127, 127)
     assert (f[25], f[26], f[29]) == (70, 80, 0)  # aim and dots come from the venue
-    assert f[27] == 10  # never larger than the set-up size
+    assert f[27] == 63  # a pattern is never bigger than set up (larger value = smaller pattern)
+
+
+def test_dance_size_never_bigger_than_set_up():
+    f = OutputStage(default_patch()).render(VENUE, {}, True, False, False, {}, dance=LaserSetup(size=0))
+    assert f[27] == 10
 
 
 def test_dance_cannot_turn_the_laser_on():

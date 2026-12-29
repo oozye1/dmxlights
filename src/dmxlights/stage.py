@@ -150,7 +150,7 @@ class OutputStage:
             if dance is not None and ch in _LASER_DANCE:
                 value = getattr(dance, ch)
                 if ch == "size":
-                    value = min(value, venue.laser.size)
+                    value = max(value, venue.laser.size)  # larger value = smaller pattern: never bigger than set up
             if ch == "h_pos":  # the one aim channel that may swing, and only a little
                 value += max(-SWEEP_SPAN, min(SWEEP_SPAN, int(sweep)))
             frame[base + off(ch)] = min(top, _byte(value))
