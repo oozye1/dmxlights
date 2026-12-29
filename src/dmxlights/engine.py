@@ -52,7 +52,7 @@ class Engine:
         frame = self.stage.render(
             venue, heads, self.control.laser_on, self.control.blackout,
             self.control.strobe_enabled, self.control.overrides(), dance=dance,
-            par_sound=self.control.mode == "auto",
+            par_sound=self.control.mode == "auto", builtin=self.control.builtin(),
         )
         self.buf.write(frame, now)
         self.buf.ack_reconnects(self._reconnects_seen)

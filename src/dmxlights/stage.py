@@ -16,6 +16,9 @@ HEAD_PAN_SPEED = 128
 NO_WINDOW_POSE = (128, 128)
 # The par can's built-in sound-to-light mode (found with the channel explorer).
 PAR_SOUND_CHANNEL, PAR_SOUND_VALUE = "ch6", 255
+# Built-in modes the DJ can switch on from the page. The head reset range (251-255) is never used.
+HEAD_MACRO = {"random": 100, "voice": 200}
+LASER_BUILTIN_MODE = {"auto": 160, "sound": 224}  # inside the manual's auto (128-191) and sound (192-255) ranges
 
 # The only laser channels dance mode may change. Mode, aim and dots always come from the set-up.
 _LASER_DANCE = ("pattern", "rotation", "h_flip", "v_flip", "size", "colour")
@@ -73,15 +76,19 @@ class OutputStage:
         overrides: Mapping[str, Mapping[str, int]],
         dance: LaserSetup | None = None,
         par_sound: bool = False,
+        builtin: Mapping | None = None,
     ) -> bytes:
+        builtin = builtin or {}
         frame = bytearray(512)
         for pf in self._patch.fixtures:
             base = pf.address - 1
             kind = pf.profile.kind
             if kind == "head":
                 self._head(frame, base, pf, venue, heads, blackout, strobe_enabled, overrides)
+                if not blackout and builtin.get("head") in HEAD_MACRO:
+                    frame[base + pf.profile.offset("macro")] = HEAD_MACRO[builtin["head"]]
             elif kind == "laser":
-                self._laser(frame, base, pf, venue, laser_on and not blackout, dance)
+                self._laser(frame, base, pf, venue, laser_on and not blackout, dance, builtin)
             elif not blackout:
                 if par_sound and pf.name == "par":
                     frame[base + pf.profile.offset(PAR_SOUND_CHANNEL)] = PAR_SOUND_VALUE
@@ -129,7 +136,7 @@ class OutputStage:
         return _byte(hi - span if invert else lo + span)
 
     # -- laser ---------------------------------------------------------------
-    def _laser(self, frame, base, pf, venue, on: bool, dance: LaserSetup | None):
+    def _laser(self, frame, base, pf, venue, on: bool, dance: LaserSetup | None, builtin: Mapping):
         if not on:
             return  # every laser channel stays 0
         off = pf.profile.offset
@@ -141,6 +148,10 @@ class OutputStage:
                 if ch == "size":
                     value = min(value, venue.laser.size)
             frame[base + off(ch)] = min(top, _byte(value))
+        mode = builtin.get("laser")
+        if mode in LASER_BUILTIN_MODE:  # the laser's own programmes; aim stays in the position range
+            frame[base + off("mode")] = LASER_BUILTIN_MODE[mode]
+            frame[base + off("pattern")] = int(builtin.get("laser_programme", 0)) * 64 + 10
 
     # -- overrides (explorer / set-up sliders) -------------------------------
     @staticmethod

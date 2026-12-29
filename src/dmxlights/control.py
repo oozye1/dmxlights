@@ -7,6 +7,8 @@ from __future__ import annotations
 import threading
 
 MODES = ("auto", "calm")
+BUILTIN = {"head": ("random", "voice"), "laser": ("auto", "sound")}
+_NO_BUILTIN = {"head": None, "laser": None, "laser_programme": 0}
 
 
 class ControlState:
@@ -17,6 +19,7 @@ class ControlState:
         self._mode = "auto"
         self._strobe = False
         self._dance = False  # laser dance: off at every start, never saved
+        self._builtin = dict(_NO_BUILTIN)  # the devices' own modes: off at every start, never saved
         self._overrides: dict[str, dict[str, int]] = {}
         self._page_seen_at: float | None = None
 
@@ -57,12 +60,14 @@ class ControlState:
     def reset_laser(self) -> None:
         with self._lock:
             self._laser_on = False
+            self._builtin["laser"] = None
 
     # -- blackout ------------------------------------------------------------
     def engage_blackout(self) -> None:
         with self._lock:
             self._blackout = True
             self._laser_on = False
+            self._builtin = dict(_NO_BUILTIN)
 
     def release_blackout(self) -> None:
         with self._lock:
@@ -78,6 +83,20 @@ class ControlState:
     def set_strobe(self, on: bool) -> None:
         with self._lock:
             self._strobe = bool(on)
+
+    def set_builtin(self, device: str, mode: str | None, programme: int = 0) -> None:
+        if device not in BUILTIN or (mode is not None and mode not in BUILTIN[device]):
+            raise ValueError(f"{device}: mode must be one of {BUILTIN.get(device)}")
+        if not 0 <= programme <= 3:
+            raise ValueError("programme must be 0-3")
+        with self._lock:
+            self._builtin[device] = mode  # never touches the laser switch
+            if device == "laser":
+                self._builtin["laser_programme"] = programme
+
+    def builtin(self) -> dict:
+        with self._lock:
+            return dict(self._builtin)
 
     def set_dance(self, on: bool) -> None:
         with self._lock:
@@ -107,6 +126,7 @@ class ControlState:
         with self._lock:
             if self._page_seen_at is not None and now - self._page_seen_at > timeout:
                 self._laser_on = False
+                self._builtin = dict(_NO_BUILTIN)
                 self._overrides = {}  # forgotten set-up sliders must not hold a head forever
 
     def snapshot(self) -> dict:
@@ -117,5 +137,6 @@ class ControlState:
                 "mode": self._mode,
                 "strobe_enabled": self._strobe,
                 "dance": self._dance,
+                "builtin": dict(self._builtin),
                 "page_seen": self._page_seen_at is not None,
             }

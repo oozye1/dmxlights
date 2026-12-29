@@ -66,6 +66,13 @@ class DeviceBody(BaseModel):
     device: str | None = None
 
 
+class BuiltinBody(BaseModel):
+    device: str
+    mode: str | None = None
+    programme: int = 0
+    confirm: bool = False
+
+
 class NameBody(BaseModel):
     name: str
 
@@ -161,6 +168,16 @@ def create_app(
     @app.post("/api/dance")
     def dance(body: OnBody) -> dict:
         control.set_dance(body.on)
+        return control.snapshot()
+
+    @app.post("/api/builtin")
+    def builtin(body: BuiltinBody) -> dict:
+        if body.mode is not None and not body.confirm:
+            raise HTTPException(400, "tick the warning box first: these modes ignore the movement limits")
+        try:
+            control.set_builtin(body.device, body.mode, body.programme)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
         return control.snapshot()
 
     # -- audio source ----------------------------------------------------------

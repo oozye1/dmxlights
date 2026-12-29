@@ -69,6 +69,22 @@
     <div id="manual" class="bad"></div>
   </section>
 
+  <section id="builtin">
+    <h2>Built-in modes</h2>
+    <p class="warn">The lights' own programmes. <b>They ignore your movement limits</b>: heads can swing anywhere and the laser's beams can leave the safe area. Use them only with the beams aimed safely. Blackout, laser off or closing the page switches them off.</p>
+    <label><input type="checkbox" id="biOk"> I understand: use built-in modes</label>
+    <div class="row"><span class="muted">Moving heads</span>
+      <button data-bi="head:random" class="bi">Random self-drive</button>
+      <button data-bi="head:voice" class="bi">Voice self-drive</button>
+      <button data-bi="head:" class="bi">Off</button></div>
+    <div class="row"><span class="muted">Laser (needs the Laser switch on)</span>
+      <button data-bi="laser:auto" class="bi">Auto</button>
+      <button data-bi="laser:sound" class="bi">Sound</button>
+      <label>Programme <select id="biProg"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+      <button data-bi="laser:" class="bi">Off</button></div>
+    <div id="biMsg" class="warn"></div>
+  </section>
+
   <section>
     <h2>Set-up: head limits</h2>
     <p class="muted">Press Beam on, drag the yellow dot to move the head, and drag the blue corners to set the limits. Both heads share one box. Pan goes across, tilt goes down. Press Done when finished.</p>
@@ -152,6 +168,7 @@ function render(seq) {
   document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === s.mode));
   $("strobe").checked = s.strobe_enabled;
   $("dance").checked = s.dance;
+  document.querySelectorAll(".bi").forEach((b) => { const [d, m] = b.dataset.bi.split(":"); b.classList.toggle("active", (s.builtin[d] || "") === m && m !== ""); });
   $("warning").textContent = s.warning || "";
   const ov = Object.keys(s.overrides || {});
   $("manual").textContent = ov.length ? "MANUAL CONTROL ACTIVE on " + ov.join(", ") + " - press Done to hand the heads back to the music." : "";
@@ -442,6 +459,12 @@ $("laser").onclick = () => post("/api/laser", {on: !state.laser_on}).then(refres
 $("blackout").onclick = () => post("/api/blackout", {on: !state.blackout}).then(refresh);
 document.querySelectorAll(".mode").forEach((b) => b.onclick = () => post("/api/mode", {mode: b.dataset.mode}).then(refresh));
 $("strobe").onchange = () => post("/api/strobe", {on: $("strobe").checked}).then(refresh);
+document.querySelectorAll(".bi").forEach((b) => b.onclick = () => {
+  const [device, mode] = b.dataset.bi.split(":");
+  post("/api/builtin", {device, mode: mode || null, programme: $("biProg").selectedIndex, confirm: $("biOk").checked})
+    .then(() => { $("biMsg").textContent = ""; refresh(); })
+    .catch((e) => { $("biMsg").textContent = e.message; });
+});
 $("dance").onchange = () => post("/api/dance", {on: $("dance").checked}).then(refresh);
 $("audioDevice").onchange = chooseAudioDevice;
 $("exClear").onclick = releaseHeads;

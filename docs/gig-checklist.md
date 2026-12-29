@@ -35,6 +35,10 @@ Start the app with `python -m dmxlights run` and open http://127.0.0.1:8765/ .
    off. Its flashing is not controlled by "Strobe allowed".
    *Pass:* it reacts to the music, and goes dark in Calm and Blackout.
 
+12. **Built-in modes.** Aim at a safe wall, hand on the power switch. Tick "I understand", then try the laser's Auto
+   and Sound programmes and the heads' random and voice self-drive. These ignore the movement limits.
+   *Pass:* each mode switches off on Blackout, on Laser off, and when the page is closed for 5 seconds.
+
 ## Results
 
 Not yet run on real hardware.
