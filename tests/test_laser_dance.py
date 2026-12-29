@@ -75,3 +75,11 @@ def test_reset_returns_to_setup():
         dance.step(BEAT, DT, "auto", SETUP)
     dance.reset()
     assert dance.step(QUIET, 0.0, "auto", SETUP).pattern == 47
+
+
+def test_sweep_stays_inside_the_span_and_is_off_when_not_asked():
+    from dmxlights.laser_dance import SWEEP_SPAN, LaserSweep
+    sw = LaserSweep()
+    assert sw.step(BEAT, DT, None) == 0 and sw.step(None, DT, "sweep") == 0
+    seen = [sw.step(BEAT, DT, kind) for kind in ("sweep", "fan") for _ in range(2000)]
+    assert max(map(abs, seen)) <= SWEEP_SPAN and len(set(seen)) > 5

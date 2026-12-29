@@ -59,3 +59,38 @@ class LaserDance:
             h_flip=_sweep(setup.h_flip, self._h_flip),
             v_flip=_sweep(setup.v_flip, self._v_flip),
         )
+
+
+SWEEP_SPAN = 24  # steps either side of the set-up aim; the output stage enforces the same limit
+FAN_STOPS = (-1.0, -0.5, 0.0, 0.5, 1.0, 0.5, 0.0, -0.5)  # the blades of the fan, one per beat
+
+
+class LaserSweep:
+    """Sideways swing of the beam around the set-up aim point, as an offset in steps.
+
+    "sweep" glides left and right, faster when the bass is up. "fan" jumps to the next
+    blade on every beat. Calm mode slows the sweep right down and holds the fan still.
+    """
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self) -> None:
+        self._phase = 0.0
+        self._beats = 0
+
+    def step(self, features: AudioFeatures | None, dt: float, kind: str | None, mode: str = "auto") -> int:
+        if kind not in ("sweep", "fan") or features is None:
+            self.reset()
+            return 0
+        dt = min(_MAX_DT, max(0.0, dt))
+        if kind == "fan":
+            if mode == "calm":
+                return 0
+            self._beats += bool(features.beat)
+            return round(SWEEP_SPAN * FAN_STOPS[self._beats % len(FAN_STOPS)])
+        bass = min(1.0, max(0.0, features.bass))
+        rate = 0.08 if mode == "calm" else 0.15 + 0.35 * bass  # sweeps per second
+        self._phase = (self._phase + rate * dt) % 1.0
+        tri = 4 * abs(self._phase - 0.5) - 1  # -1..1 triangle
+        return round(SWEEP_SPAN * tri)

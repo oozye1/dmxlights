@@ -188,3 +188,12 @@ def test_par_sound_mode_off_in_blackout():
 
 def test_explorer_slider_wins_over_par_sound_mode():
     assert par(overrides={"par": {"ch6": 0}})[5] == 0
+
+
+def test_sweep_moves_only_the_side_aim_and_is_clamped():
+    stage = OutputStage(default_patch())
+    base = stage.render(VENUE, {}, True, False, False, {})
+    for want in (-999, -5, 0, 5, 999):
+        f = stage.render(VENUE, {}, True, False, False, {}, sweep=want)
+        assert f[25] == 70 + max(-24, min(24, want)) and f[26] == base[26]
+    assert stage.render(VENUE, {}, False, False, False, {}, sweep=20)[20:30] == bytes(10)

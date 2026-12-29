@@ -8,6 +8,7 @@ import threading
 
 MODES = ("auto", "calm")
 BUILTIN = {"head": ("random", "voice"), "laser": ("auto", "sound")}
+SWEEPS = ("sweep", "fan")
 _NO_BUILTIN = {"head": None, "laser": None, "laser_programme": 0}
 
 
@@ -19,6 +20,7 @@ class ControlState:
         self._mode = "auto"
         self._strobe = False
         self._dance = False  # laser dance: off at every start, never saved
+        self._sweep: str | None = None  # laser aim effect: off at every start, never saved
         self._builtin = dict(_NO_BUILTIN)  # the devices' own modes: off at every start, never saved
         self._overrides: dict[str, dict[str, int]] = {}
         self._page_seen_at: float | None = None
@@ -60,6 +62,7 @@ class ControlState:
     def reset_laser(self) -> None:
         with self._lock:
             self._laser_on = False
+            self._sweep = None
             self._builtin["laser"] = None
 
     # -- blackout ------------------------------------------------------------
@@ -67,6 +70,7 @@ class ControlState:
         with self._lock:
             self._blackout = True
             self._laser_on = False
+            self._sweep = None
             self._builtin = dict(_NO_BUILTIN)
 
     def release_blackout(self) -> None:
@@ -98,6 +102,17 @@ class ControlState:
         with self._lock:
             return dict(self._builtin)
 
+    @property
+    def sweep(self) -> str | None:
+        with self._lock:
+            return self._sweep
+
+    def set_sweep(self, mode: str | None) -> None:
+        if mode is not None and mode not in SWEEPS:
+            raise ValueError(f"sweep must be one of {SWEEPS}")
+        with self._lock:
+            self._sweep = mode  # never touches the laser switch
+
     def set_dance(self, on: bool) -> None:
         with self._lock:
             self._dance = bool(on)  # never touches the laser switch
@@ -126,6 +141,7 @@ class ControlState:
         with self._lock:
             if self._page_seen_at is not None and now - self._page_seen_at > timeout:
                 self._laser_on = False
+                self._sweep = None
                 self._builtin = dict(_NO_BUILTIN)
                 self._overrides = {}  # forgotten set-up sliders must not hold a head forever
 
@@ -137,6 +153,7 @@ class ControlState:
                 "mode": self._mode,
                 "strobe_enabled": self._strobe,
                 "dance": self._dance,
+                "sweep": self._sweep,
                 "builtin": dict(self._builtin),
                 "page_seen": self._page_seen_at is not None,
             }

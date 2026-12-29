@@ -59,6 +59,7 @@
       <button data-mode="calm" class="mode">Calm</button>
       <label><input type="checkbox" id="strobe"> Strobe allowed</label>
       <label><input type="checkbox" id="dance"> Laser dance</label>
+      <select id="sweep" title="Swings the beam sideways around your set-up aim point. Keep that aim above head height."><option value="">Beam: still</option><option value="sweep">Beam: sweep</option><option value="fan">Beam: fan</option></select>
     </div>
     <div class="row"><span class="muted">Audio</span>
       <div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
@@ -169,6 +170,7 @@ function render(seq) {
   document.querySelectorAll(".mode").forEach((b) => b.classList.toggle("active", b.dataset.mode === s.mode));
   $("strobe").checked = s.strobe_enabled;
   $("dance").checked = s.dance;
+  $("sweep").value = s.sweep || "";
   const t = s.track;
   $("track").textContent = !t ? "nothing detected"
     : (t.artist ? t.artist + " - " : "") + t.title + (!t.analysed ? "  (not analysed: live mode)"
@@ -471,6 +473,7 @@ document.querySelectorAll(".bi").forEach((b) => b.onclick = () => {
     .then(() => { $("biMsg").textContent = ""; refresh(); })
     .catch((e) => { $("biMsg").textContent = e.message; });
 });
+$("sweep").onchange = () => post("/api/sweep", {mode: $("sweep").value || null}).then(refresh);
 $("dance").onchange = () => post("/api/dance", {on: $("dance").checked}).then(refresh);
 $("audioDevice").onchange = chooseAudioDevice;
 $("exClear").onclick = releaseHeads;

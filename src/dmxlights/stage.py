@@ -20,6 +20,9 @@ PAR_SOUND_CHANNEL, PAR_SOUND_VALUE = "ch6", 255
 HEAD_MACRO = {"random": 100, "voice": 200}
 LASER_BUILTIN_MODE = {"auto": 160, "sound": 224}  # inside the manual's auto (128-191) and sound (192-255) ranges
 
+# Sideways aim sweep: never further than this many steps from the set-up aim point.
+SWEEP_SPAN = 24
+
 # The only laser channels dance mode may change. Mode, aim and dots always come from the set-up.
 _LASER_DANCE = ("pattern", "rotation", "h_flip", "v_flip", "size", "colour")
 
@@ -77,6 +80,7 @@ class OutputStage:
         dance: LaserSetup | None = None,
         par_sound: bool = False,
         builtin: Mapping | None = None,
+        sweep: int = 0,
     ) -> bytes:
         builtin = builtin or {}
         frame = bytearray(512)
@@ -88,7 +92,7 @@ class OutputStage:
                 if not blackout and builtin.get("head") in HEAD_MACRO:
                     frame[base + pf.profile.offset("macro")] = HEAD_MACRO[builtin["head"]]
             elif kind == "laser":
-                self._laser(frame, base, pf, venue, laser_on and not blackout, dance, builtin)
+                self._laser(frame, base, pf, venue, laser_on and not blackout, dance, builtin, sweep)
             elif not blackout:
                 if par_sound and pf.name == "par":
                     frame[base + pf.profile.offset(PAR_SOUND_CHANNEL)] = PAR_SOUND_VALUE
@@ -136,7 +140,7 @@ class OutputStage:
         return _byte(hi - span if invert else lo + span)
 
     # -- laser ---------------------------------------------------------------
-    def _laser(self, frame, base, pf, venue, on: bool, dance: LaserSetup | None, builtin: Mapping):
+    def _laser(self, frame, base, pf, venue, on: bool, dance: LaserSetup | None, builtin: Mapping, sweep: int = 0):
         if not on:
             return  # every laser channel stays 0
         off = pf.profile.offset
@@ -147,6 +151,8 @@ class OutputStage:
                 value = getattr(dance, ch)
                 if ch == "size":
                     value = min(value, venue.laser.size)
+            if ch == "h_pos":  # the one aim channel that may swing, and only a little
+                value += max(-SWEEP_SPAN, min(SWEEP_SPAN, int(sweep)))
             frame[base + off(ch)] = min(top, _byte(value))
         mode = builtin.get("laser")
         if mode in LASER_BUILTIN_MODE:  # the laser's own programmes; aim stays in the position range

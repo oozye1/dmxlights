@@ -6,7 +6,7 @@ import threading
 import time
 
 from .control import ControlState
-from .laser_dance import LaserDance
+from .laser_dance import LaserDance, LaserSweep
 from .looks import LookEngine
 from .patch import Patch
 from .sender import FrameBuffer
@@ -28,6 +28,7 @@ class Engine:
         self._window_seen = None
         self._errors = 0
         self._dance = LaserDance()
+        self._sweep = LaserSweep()
         self.follower = None  # optional: which track is playing and where (never allowed to stop the lights)
 
     def tick(self, now: float, dt: float) -> None:
@@ -55,10 +56,11 @@ class Engine:
             dance = self._dance.step(feats, dt, self.control.mode, venue.laser)
         else:
             self._dance.reset()
+        sweep = self._sweep.step(feats, dt, self.control.sweep, self.control.mode)
         frame = self.stage.render(
             venue, heads, self.control.laser_on, self.control.blackout,
             self.control.strobe_enabled, self.control.overrides(), dance=dance,
-            par_sound=self.control.mode == "auto", builtin=self.control.builtin(),
+            par_sound=self.control.mode == "auto", builtin=self.control.builtin(), sweep=sweep,
         )
         self.buf.write(frame, now)
         self.buf.ack_reconnects(self._reconnects_seen)

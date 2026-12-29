@@ -92,7 +92,7 @@ def test_never_seen_page_does_not_arm_anything():
 
 def test_snapshot_keys():
     c = ControlState()
-    assert set(c.snapshot()) == {"laser_on", "blackout", "mode", "strobe_enabled", "dance", "builtin", "page_seen"}
+    assert set(c.snapshot()) == {"laser_on", "blackout", "mode", "strobe_enabled", "dance", "sweep", "builtin", "page_seen"}
     assert c.snapshot()["page_seen"] is False
     c.touch(1)
     assert c.snapshot()["page_seen"] is True
@@ -103,3 +103,14 @@ def test_dance_off_at_start_and_never_arms_laser():
     assert c.dance is False
     c.set_dance(True)
     assert c.dance is True and c.laser_on is False
+
+
+def test_sweep_off_at_start_and_cleared_with_the_laser():
+    import pytest
+    c = ControlState()
+    assert c.sweep is None
+    c.set_sweep("fan"); assert c.sweep == "fan" and c.laser_on is False
+    c.reset_laser(); assert c.sweep is None
+    c.set_sweep("sweep"); c.engage_blackout(); assert c.sweep is None
+    with pytest.raises(ValueError):
+        c.set_sweep("wild")
