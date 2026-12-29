@@ -6,7 +6,7 @@ import threading
 import time
 
 from .control import ControlState
-from .laser_dance import LaserDance, LaserSweep
+from .laser_show import LaserShow
 from .looks import LookEngine
 from .patch import Patch
 from .sender import FrameBuffer
@@ -27,8 +27,7 @@ class Engine:
         self._hold_until: float | None = None
         self._window_seen = None
         self._errors = 0
-        self._dance = LaserDance()
-        self._sweep = LaserSweep()
+        self._show = LaserShow()
         self.follower = None  # optional: which track is playing and where (never allowed to stop the lights)
 
     def tick(self, now: float, dt: float) -> None:
@@ -43,20 +42,18 @@ class Engine:
             self._window_seen = venue.window
         feats = self.audio.latest(now)
         self.last_features = feats
+        bpm = None
         if self.follower is not None:
             try:
                 self.follower.update(now, feats)
+                bpm = (self.follower.state() or {}).get("bpm")
             except Exception:
                 pass
         heads = self.look.step(feats, dt, self.control.mode)
         if now < self._hold_until:  # dark while the heads travel to their pose
             heads = {k: dataclasses.replace(v, dimmer=0.0, strobe=0.0) for k, v in heads.items()}
-        dance = None
-        if self.control.dance:
-            dance = self._dance.step(feats, dt, self.control.mode, venue.laser)
-        else:
-            self._dance.reset()
-        sweep = self._sweep.step(feats, dt, self.control.sweep, self.control.mode)
+        dance, sweep = self._show.step(feats, dt, self.control.mode, venue.laser,
+                                       dance=self.control.dance, sweep=self.control.sweep, bpm=bpm)
         frame = self.stage.render(
             venue, heads, self.control.laser_on, self.control.blackout,
             self.control.strobe_enabled, self.control.overrides(), dance=dance,
