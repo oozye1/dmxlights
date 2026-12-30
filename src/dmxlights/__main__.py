@@ -40,6 +40,7 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
     import time
     from pathlib import Path
 
+    from .bands import BandChoice, BandShow
     from .audio import AudioChoice, AudioMonitor, LoopbackSource, list_loopback_devices
     from .control import ControlState
     from .engine import Engine
@@ -62,6 +63,7 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
     audio = AudioMonitor(lambda: LoopbackSource(choice.selected))
     choice.on_change = audio.switch
     engine = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(), buf)
+    engine.bands = BandShow(BandChoice(data_dir / "bands.json"))
     engine.patterns = PatternMarks(data_dir / "laser_patterns.json")
 
     stop_proc = multiprocessing.Event()
@@ -104,11 +106,11 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
 
     def levels() -> dict:
         f = engine.last_features
-        return {"audio": None if f is None else [f.bass, f.mid, f.high], "beats": engine.beats, "section": engine.section,
+        return {"audio": None if f is None else [engine.bands.levels[b] for b in ("bass", "mid", "high")], "beats": engine.beats, "section": engine.section,
                 "lights": preview(patch, frame_for_wire(buf, time.monotonic(), patch.channels_used))}
 
     app = create_app(control, store, patch, data_dir / "venues", status, audio=choice, monitor=monitor, levels=levels,
-                     patterns=engine.patterns)
+                     patterns=engine.patterns, bands=engine.bands.choice)
     sender.start()
     audio.start()
     thread = threading.Thread(target=engine.run, args=(stop,), name="engine", daemon=True)

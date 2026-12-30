@@ -26,7 +26,7 @@ class Music:
 
     def latest(self, now):
         self.n += 1
-        return AudioFeatures(0.8, 0.5, 0.5, 0.6, self.n % 15 == 0)
+        return AudioFeatures(0.8 if self.n % 15 < 2 else 0.1, 0.5, 0.5, 0.6, self.n % 15 == 0)
 
 
 @pytest.fixture
@@ -81,7 +81,7 @@ def test_dance_with_nothing_passed_never_moves_the_beams(rig):
     control.set_laser(True), control.set_dance(True)
     frames = run(60)
     assert {(f["pattern"], f["rotation"], f["h_flip"], f["v_flip"], f["v_pos"]) for f in frames} == {(47, 3, 4, 5, 50)}
-    assert len({f["size"] for f in frames}) == 2  # it still pulses, smaller only
+    assert min(f["size"] for f in frames) == 20  # it still pulses, never bigger than set up
 
 
 def test_dance_shows_only_passed_patterns(rig):

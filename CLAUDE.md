@@ -15,6 +15,7 @@ Home-built sound-to-light DMX controller for a DJ. Python 3.13, Windows. The goa
 - `web/app.py` (FastAPI) + `web/static/index.html` (one file, tabs Live / Set-up / Tools; use `textContent`, never `innerHTML`). `/api/levels` is the fast feed for audio bars and light colours.
 - Audio: WASAPI loopback of the DJ's output (Steinberg UR12), automatic level control. No ASIO: not needed.
 - `music.py`: one MusicTracker (beat, bar, section) that heads, pars and laser all follow. Sections: groove, breakdown, build, drop. It never arms the laser and never strobes.
+- `bands.py`: the heart of the show. Each light follows bass, mid, treble or any mix (chosen on its card, saved in `data/bands.json`). At most 3.5 hits a second per light, never below a 30% glow while music plays. Build-ups and drops are an optional extra, off at start. The user prefers this simple base over clever effects.
 - `os2l.py`: VirtualDJ connects to us on 127.0.0.1:9996 (its option `os2lDirectIp`) and sends file path, 0-1 position (about 10 a second), play and BPM. With that link the saved analysis runs beats and drops exactly. Without it: VirtualDJ history as a hint, plus listening (finds only about 1 drop in 5).
 - Message format came from another developer's recording (GitHub kernel-machine/KLight issue 108); not yet confirmed against this user's VirtualDJ.
 

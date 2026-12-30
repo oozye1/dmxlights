@@ -5,6 +5,7 @@ import dataclasses
 import threading
 import time
 
+from .bands import BandChoice, BandShow
 from .control import ControlState
 from .laser_show import LaserShow, check_shape
 from .looks import LookEngine, ParLook
@@ -32,6 +33,7 @@ class Engine:
         self._errors = 0
         self._tracker = MusicTracker()  # the one beat and section that every light follows
         self.section: str | None = None
+        self.bands = BandShow(BandChoice())  # how bright each light is
         self._show = LaserShow()
         self._pars = ParLook()
         self.patterns = PatternMarks()  # none passed until told otherwise
@@ -59,14 +61,21 @@ class Engine:
             except Exception:
                 pass
         music = self._tracker.step(feats, min(0.25, max(0.0, dt)), bpm, plan)
-        self.section = music.section if feats is not None else None
+        if not self.control.drops:
+            music = dataclasses.replace(music, section="groove", drop=False, build=0.0)
+        self.section = music.section if feats is not None and self.control.drops else None
+        hits = self.bands.step(feats, min(0.25, max(0.0, dt)))
         heads = self.look.step(feats, dt, self.control.mode, music)
         pars = self._pars.step(heads, feats, dt, self.control.mode, music)
+        if feats is not None and self.control.mode == "auto" and music.section not in ("breakdown", "build"):
+            if music.section == "drop":  # everything hits together, whatever band it follows
+                hits = {name: max(h, heads["head1"].dimmer) for name, h in hits.items()}
+            heads, pars = self.bands.light(heads, hits), self.bands.light(pars, hits)
         if now < self._hold_until:  # dark while the heads travel to their pose
             heads = {k: dataclasses.replace(v, dimmer=0.0, strobe=0.0) for k, v in heads.items()}
         checked = self.patterns.ok
         dance, sweep = self._show.step(feats, dt, self.control.mode, venue.laser,
-                                       dance=self.control.dance, sweep=self.control.sweep, bpm=bpm, allowed=checked, music=music)
+                                       dance=self.control.dance, sweep=self.control.sweep, bpm=bpm, allowed=checked, music=music, pulse=hits["laser"])
         checking = self.control.pattern_check(now)
         if checking is not None:  # a person is judging this pattern at a safe wall: show it and nothing else
             dance, sweep, checked = check_shape(venue.laser, *checking), 0, frozenset({checking[0]})

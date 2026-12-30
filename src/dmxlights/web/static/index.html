@@ -14,7 +14,7 @@
   h3 { font-size:15px; font-weight:600; margin:0; }
   main { max-width:1180px; margin:0 auto; padding:18px 20px 40px; }
   section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; }
-  .two > *, label, select { min-width:0; }
+  .two { min-width:0; } .two > *, .two > * > *, label, select { min-width:0; }
   .view { display:grid; gap:16px; grid-template-columns:minmax(0, 1fr); }
   .two { display:grid; gap:16px; grid-template-columns:repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items:start; }
 
@@ -66,8 +66,15 @@
   .fixture header { display:flex; align-items:center; gap:12px; }
   .fixture small { display:block; color:var(--dim); font-size:13px; }
   .fixture .buttons { display:grid; gap:6px; }
-  .lamp { flex:none; width:44px; height:44px; border-radius:50%; border:1px solid #3a414b; background:#000; }
+  .lamp { flex:none; width:56px; height:56px; border-radius:50%; border:1px solid #3a414b; background:#000; }
   .lamp.own { background:repeating-linear-gradient(45deg, #2b3038 0 5px, #14171c 5px 10px); }
+  .bandRow { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; }
+  .bandRow button { padding:0 2px; min-height:38px; font-size:13px; }
+  .fixture .pair { display:grid; grid-template-columns:1fr 1fr; gap:4px; }
+  .fixture .pair button { padding:0 4px; min-height:38px; font-size:14px; }
+  .fixture .light.active { background:var(--raised); color:var(--ok); border-color:var(--line); }
+  #strobeLights { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  #strobeLights button { min-height:36px; padding:0 10px; font-size:13px; }
   .fixture.off h3 { color:var(--dim); }
 
   .audio { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-end; }
@@ -121,6 +128,7 @@
   <div class="view" data-view="live">
     <section>
       <h2>Lights</h2>
+      <p class="muted">Choose what makes each light hit. <b>Bass</b>: kick drum and bassline. <b>Mid</b>: vocals and synths. <b>Treble</b>: hats and claps. Pick any mix, or none for a steady glow.</p>
       <div id="lights"></div>
       <div id="lightsMsg" class="bad" role="alert"></div>
     </section>
@@ -135,12 +143,14 @@
           <label>Laser beam <select id="sweep" title="Swings the beam sideways around your set-up aim point. Keep that aim above head height."><option value="">Still</option><option value="sweep">Sweep</option><option value="fan">Fan</option></select></label>
           <label><input type="checkbox" id="dance"> Laser dance</label>
         </div>
+        <div class="row"><label><input type="checkbox" id="drops"> Follow build-ups and drops</label></div>
         <div id="danceNote" class="warn" hidden>No laser patterns have been checked, so the dance only pulses the set-up shape. Check them under Set-up.</div>
       </section>
       <section>
         <h2>Strobe</h2>
         <div class="row"><label><input type="checkbox" id="strobe"> Strobe allowed</label></div>
         <button id="fire" disabled>HOLD TO STROBE</button>
+        <div id="strobeLights"></div>
         <p class="muted" style="margin:10px 0 0">3 seconds at most, then a 5 second rest.</p>
       </section>
     </div>
@@ -149,7 +159,7 @@
       <div class="two">
         <div class="audio">
           <div><div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
-            <div class="meterNames"><span>Bass</span><span>Mid</span><span>High</span></div></div>
+            <div class="meterNames"><span>Bass</span><span>Mid</span><span>Treble</span></div></div>
           <div id="beatDot" title="Flashes on every beat the lights hear"></div>
           <span id="section" style="margin-bottom:22px; font-weight:600; min-width:90px"></span>
           <span id="audioText" class="muted" style="margin-bottom:22px"></span>
@@ -312,14 +322,18 @@ function render(seq) {
   const linked = !!(s.link && s.link.connected);
   $("linkText").textContent = linked ? "VirtualDJ linked: the pre-scan runs the drops" : (s.link && s.link.error) || "VirtualDJ not linked: following by ear";
   $("linkText").className = linked ? "good" : "muted"; $("linkHelp").hidden = linked;
-  $("dance").checked = s.dance;
+  $("dance").checked = s.dance; $("drops").checked = s.drops;
+  document.querySelectorAll("[data-band]").forEach((b) => {
+    const on = (s.bands[b.dataset.follows] || []).includes(b.dataset.band);
+    b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+  });
   $("danceNote").hidden = !s.dance || s.patterns.ok.length > 0;
   renderPatterns(s);
   $("sweep").value = s.sweep || "";
   document.querySelectorAll(".light").forEach((b) => {
     const off = s[b.dataset.list].includes(b.dataset.light);
     b.classList.toggle("active", !off && (b.dataset.list === "off" || s.strobe_enabled));  // unlit while the master is off
-    b.textContent = b.dataset.label + (b.dataset.list === "off" ? (off ? " OFF" : " on") : (off ? ": left out" : ": joins in"));
+    b.textContent = b.dataset.label + (b.dataset.list === "off" ? (off ? "OFF" : "On") : (off ? ": no strobe" : ": strobes"));
     b.setAttribute("aria-pressed", String(!off));
     if (b.dataset.list === "off") b.closest(".fixture").classList.toggle("off", off);
   });
@@ -366,18 +380,31 @@ function lightCard(f) {
   top.append(lamp, names); card.append(top, buttons);
   const act = (request) => request.then(() => { $("lightsMsg").textContent = ""; refresh(); })
     .catch((e) => { $("lightsMsg").textContent = name + ": " + e.message; });
-  const toggle = (label, list, path) => {  // `list`: the state's list of lights this is switched off for
+  const toggle = (label, list, path, into) => {  // `list`: the state's list of lights this is switched off for
     const b = el("button", "light"); b.dataset.light = f.name; b.dataset.list = list; b.dataset.label = label;
     b.onclick = () => act(post(path, {fixture: f.name, on: state[list].includes(f.name)}));
-    buttons.append(b);
+    into.append(b);
   };
-  if (f.kind === "laser") { buttons.append(el("span", "muted", "Use the Laser switch at the top. It is always off at start-up.")); return card; }
-  toggle("Light", "off", "/api/fixture");
-  if (f.channels.includes("strobe")) toggle("Strobe", "no_strobe", "/api/fixture/strobe");
-  if (f.kind === "generic") { buttons.append(el("span", "muted", "Runs its own sound mode in Auto.")); return card; }
+  if (state.bands[f.name]) {
+    const row = el("div", "bandRow");
+    for (const [band, label] of [["bass", "Bass"], ["mid", "Mid"], ["high", "Treble"]]) {
+      const b = el("button", "", label); b.dataset.band = band; b.dataset.follows = f.name;
+      b.onclick = () => {
+        const now = state.bands[f.name];
+        act(post("/api/bands", {fixture: f.name, bands: now.includes(band) ? now.filter((x) => x !== band) : [...now, band]}));
+      };
+      row.append(b);
+    }
+    buttons.append(row);
+  }
+  if (f.kind === "laser") { buttons.append(el("span", "muted", "Pulses its size with Laser dance on. Switch it on at the top.")); return card; }
+  const pair = el("div", "pair"); buttons.append(pair);
+  toggle("", "off", "/api/fixture", pair);
+  if (f.kind === "generic") { buttons.append(el("span", "muted", "Runs its own sound mode, so it can't follow a band.")); return card; }
+  if (f.channels.includes("strobe")) toggle(name, "no_strobe", "/api/fixture/strobe", $("strobeLights"));
   const test = el("button", "", "Test"); test.title = "Blinks this light white for 3 seconds";
   test.onclick = () => act(post("/api/fixture/test", {fixture: f.name}));
-  buttons.append(test);
+  pair.append(test);
   return card;
 }
 
@@ -729,6 +756,7 @@ for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("fire").addEv
 window.addEventListener("blur", endFire);
 $("fire").oncontextmenu = (e) => e.preventDefault();
 $("sweep").onchange = () => post("/api/sweep", {mode: $("sweep").value || null}).then(refresh);
+$("drops").onchange = () => post("/api/drops", {on: $("drops").checked}).then(refresh);
 $("dance").onchange = () => post("/api/dance", {on: $("dance").checked}).then(refresh);
 $("audioDevice").onchange = chooseAudioDevice;
 $("exClear").onclick = releaseHeads;

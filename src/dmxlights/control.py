@@ -27,6 +27,7 @@ class ControlState:
         self._strobe = False
         self._strobe_from: float | None = None  # start of the burst now running
         self._strobe_ready = float("-inf")  # when the next burst may start
+        self._drops = False  # follow breakdowns, build-ups and drops: off at every start, never saved
         self._dance = False  # laser dance: off at every start, never saved
         self._sweep: str | None = None  # laser aim effect: off at every start, never saved
         self._builtin = dict(_NO_BUILTIN)  # the devices' own modes: off at every start, never saved
@@ -187,6 +188,15 @@ class ControlState:
         with self._lock:
             return None if self._check is None else (self._check[0], max(0.0, now - self._check[1]))
 
+    @property
+    def drops(self) -> bool:
+        with self._lock:
+            return self._drops
+
+    def set_drops(self, on: bool) -> None:
+        with self._lock:
+            self._drops = bool(on)
+
     # -- one light on or off (the laser has its own switch) --------------------
     def set_fixture(self, name: str, on: bool) -> None:
         with self._lock:
@@ -264,6 +274,7 @@ class ControlState:
                 "mode": self._mode,
                 "strobe_enabled": self._strobe,
                 "dance": self._dance,
+                "drops": self._drops,
                 "sweep": self._sweep,
                 "checking": None if self._check is None else self._check[0],
                 "off": sorted(self._off),

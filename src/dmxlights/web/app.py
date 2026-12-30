@@ -14,6 +14,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from pydantic import BaseModel
 
 from ..audio import AudioChoice
+from ..bands import BandChoice
 from ..control import ControlState
 from ..patch import Patch
 from ..patterns import PATTERN_COUNT, PatternMarks
@@ -87,6 +88,11 @@ class BuiltinBody(BaseModel):
     confirm: bool = False
 
 
+class BandsBody(BaseModel):
+    fixture: str
+    bands: list[str]
+
+
 class CheckBody(BaseModel):
     pattern: int | None = None
 
@@ -110,11 +116,13 @@ def create_app(
     monitor: Callable[[], dict] | None = None,
     levels: Callable[[], dict] | None = None,
     patterns: PatternMarks | None = None,
+    bands: BandChoice | None = None,
 ) -> FastAPI:
     app = FastAPI(title="dmxlights")
     # blocks DNS-rebinding: a website cannot reach this API under its own hostname
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     venues_dir = Path(venues_dir)
+    band_choice = bands if bands is not None else BandChoice()
     marks = patterns if patterns is not None else PatternMarks()
     venue_lock = threading.Lock()  # held across every read-modify-write of the active venue
 
@@ -166,6 +174,7 @@ def create_app(
             "adapter_reconnects": st.get("adapter_reconnects", 0),
             "warning": st.get("warning") or store.warning,
             "overrides": control.overrides(),
+            "bands": band_choice.get(),
             "patterns": {"count": PATTERN_COUNT, "ok": sorted(marks.ok), "bad": sorted(marks.bad)},
             "fixtures": [
                 {"name": f.name, "kind": f.profile.kind, "address": f.address, "channels": list(f.profile.channels)}
@@ -213,6 +222,20 @@ def create_app(
     @app.post("/api/dance")
     def dance(body: OnBody) -> dict:
         control.set_dance(body.on)
+        return control.snapshot()
+
+    @app.post("/api/bands")
+    def bands_set(body: BandsBody) -> dict:
+        fixture_or_404(body.fixture)
+        try:
+            band_choice.set(body.fixture, body.bands)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        return {"bands": band_choice.get()}
+
+    @app.post("/api/drops")
+    def drops(body: OnBody) -> dict:
+        control.set_drops(body.on)
         return control.snapshot()
 
     @app.post("/api/fixture")

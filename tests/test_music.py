@@ -130,7 +130,7 @@ def test_everything_lands_on_the_analysed_drop(track, tmp_path, speed):
     eng = Engine(patch, store, control, OutputStage(patch), Ear(), LookEngine(seed=1), buf)
     eng.patterns.mark(9, True), eng.patterns.mark(20, True)
     eng.follower = TrackFollower(None, folder, link=link)
-    control.set_laser(True), control.set_dance(True)
+    control.set_laser(True), control.set_dance(True), control.set_drops(True)
     say(link.state, 0, get_filepath=str(music), play="on", is_audible="on", get_bpm=120 * speed)
     log = []
     for i in range(int(50 / speed * 30)):

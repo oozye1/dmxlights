@@ -98,7 +98,8 @@ class LaserShow:
 
     def step(self, features: AudioFeatures | None, dt: float, mode: str, setup: LaserSetup,
              dance: bool = False, sweep: str | None = None, bpm: float | None = None,
-             allowed: frozenset[int] = ALL_PATTERNS, music: Music | None = None) -> tuple[LaserSetup | None, int]:
+             allowed: frozenset[int] = ALL_PATTERNS, music: Music | None = None,
+             pulse: float | None = None) -> tuple[LaserSetup | None, int]:
         """(animated shape or None for the still set-up, sideways aim offset)."""
         dt = min(_MAX_DT, max(0.0, dt))
         music = music or self._own.step(features, dt, bpm)
@@ -113,10 +114,10 @@ class LaserShow:
             self._dancing, self._sweep = False, None
             return None, 0
         style = STYLES["calm"] if mode == "calm" else STYLES[music.section]
-        return self._shape(music, beats, style, setup, dance, allowed), self._aim(music, beats, style, sweep)
+        return self._shape(music, beats, style, setup, dance, allowed, pulse), self._aim(music, beats, style, sweep)
 
     def _shape(self, music: Music, beats: float, style: ShowStyle, setup: LaserSetup, dance: bool,
-               allowed: frozenset[int]) -> LaserSetup | None:
+               allowed: frozenset[int], pulse: float | None) -> LaserSetup | None:
         if not dance:
             self._dancing = False
             return None
@@ -132,7 +133,9 @@ class LaserShow:
         for ch, every in (("rotation", style.rotate_beats), ("h_flip", style.h_flip_beats), ("v_flip", style.v_flip_beats)):
             self._turn[ch] += beats / every if every else 0.0
         small = style.small * (1.0 - music.build)
-        if style.pulse_beats and music.count // style.pulse_beats % 2 == 1:
+        if style.pulse_beats and pulse is not None:  # full size on a hit in the bands it follows, smaller between
+            small = max(small, PULSE_DEPTH * (1.0 - pulse))
+        elif style.pulse_beats and music.count // style.pulse_beats % 2 == 1:
             small = max(small, PULSE_DEPTH)
         return dataclasses.replace(
             setup,
