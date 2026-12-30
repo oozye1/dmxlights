@@ -68,9 +68,10 @@ class Engine:
         heads = self.look.step(feats, dt, self.control.mode, music)
         pars = self._pars.step(heads, feats, dt, self.control.mode, music)
         if feats is not None and self.control.mode == "auto" and music.section not in ("breakdown", "build"):
-            if music.section == "drop":  # everything hits together, whatever band it follows
+            dropping = music.section == "drop"
+            if dropping:  # everything hits together, whatever band it follows
                 hits = {name: max(h, heads["head1"].dimmer) for name, h in hits.items()}
-            heads, pars = self.bands.light(heads, hits), self.bands.light(pars, hits)
+            heads, pars = self.bands.light(heads, hits, not dropping), self.bands.light(pars, hits, not dropping)
         if now < self._hold_until:  # dark while the heads travel to their pose
             heads = {k: dataclasses.replace(v, dimmer=0.0, strobe=0.0) for k, v in heads.items()}
         checked = self.patterns.ok

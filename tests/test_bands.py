@@ -130,3 +130,64 @@ def test_drops_are_only_followed_when_switched_on(tmp_path):
     control.set_drops(True)
     run(1, 1.0)
     assert eng.section == "breakdown"
+
+
+# -- colours -------------------------------------------------------------------
+class Turns(Hits):
+    """Bass, mid and treble take turns to hit, twice a second."""
+
+    def latest(self, now):
+        self.i += 1
+        v = dict.fromkeys(BANDS, 0.1)
+        if self.i % 15 < 3:
+            v[BANDS[self.i // 15 % 3]] = 0.5
+        return AudioFeatures(v["bass"], v["mid"], v["high"], 0.02, False)
+
+
+def rgb(frame, light):
+    at = DIMMER[light] + (2 if light.startswith("head") else 1)
+    return tuple(frame[at:at + 3])
+
+
+def test_each_hit_takes_the_colour_of_its_band(tmp_path):
+    eng, _, run = rig(tmp_path, Turns("bass"))
+    c = eng.bands.choice
+    c.set("head1", ["bass"]), c.set("head2", ["high"]), c.set("par2", BANDS), c.set("par3", ["mid"])
+    c.set_colour("mid", "#402000")  # a dark orange still shows at full strength
+    frames = run(12)[180:]
+    assert {rgb(f, "head1") for f in frames} == {(255, 0, 0)} and {rgb(f, "head2") for f in frames} == {(0, 0, 255)}
+    assert {rgb(f, "par3") for f in frames} == {(255, 128, 0)}
+    assert {rgb(f, "par2") for f in frames} == {(255, 0, 0), (255, 128, 0), (0, 0, 255)}
+    assert {f[7] for f in frames} == {0} or {f[8] for f in frames} == {0}  # no white mixed in
+
+
+def test_colours_never_flicker():
+    rng, show = random.Random(5), BandShow(BandChoice())
+    show.choice.set("par2", BANDS)
+    seen = []
+    for _ in range(3000):
+        show.step(AudioFeatures(*[rng.choice((0.02, 0.9)) for _ in range(3)], 0.5, False), DT)
+        seen.append(show._band.get("par2"))
+    turns = [i for i in range(1, len(seen)) if seen[i] != seen[i - 1]]
+    assert len(turns) > 20 and all(sum(a <= t < a + 30 for t in turns) <= 4 for a in range(len(seen)))
+
+
+def test_switched_off_the_colours_change_with_the_beat(tmp_path):
+    eng, _, run = rig(tmp_path, Turns("bass"))
+    eng.bands.choice.set_coloured(False)
+    assert len({rgb(f, "head1") for f in run(20)}) > 4
+
+
+def test_colours_are_remembered_and_checked(tmp_path):
+    c = BandChoice(tmp_path / "b.json")
+    c.set_colour("bass", "#FF8800"), c.set_coloured(False)
+    again = BandChoice(tmp_path / "b.json")
+    assert again.colours()["bass"] == "#ff8800" and again.coloured is False and again.get() == DEFAULTS
+    client = TestClient(create_app(ControlState(), VenueStore(tmp_path / "v.json"), default_patch(), tmp_path, dict, bands=again),
+                        base_url="http://127.0.0.1")
+    for band, colour in (("bass", "#000000"), ("bass", "red"), ("loud", "#ffffff")):
+        assert client.post("/api/bands/colour", json={"band": band, "colour": colour}).status_code == 400
+    assert client.post("/api/bands/colour", json={"band": "mid", "colour": "#00ffff"}).status_code == 200
+    client.post("/api/bands/coloured", json={"on": True})
+    s = client.get("/api/state").json()
+    assert s["band_colours"] == {"bass": "#ff8800", "mid": "#00ffff", "high": "#0000ff"} and s["coloured"] is True

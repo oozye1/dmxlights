@@ -93,6 +93,11 @@ class BandsBody(BaseModel):
     bands: list[str]
 
 
+class ColourBody(BaseModel):
+    band: str
+    colour: str
+
+
 class CheckBody(BaseModel):
     pattern: int | None = None
 
@@ -175,6 +180,8 @@ def create_app(
             "warning": st.get("warning") or store.warning,
             "overrides": control.overrides(),
             "bands": band_choice.get(),
+            "band_colours": band_choice.colours(),
+            "coloured": band_choice.coloured,
             "patterns": {"count": PATTERN_COUNT, "ok": sorted(marks.ok), "bad": sorted(marks.bad)},
             "fixtures": [
                 {"name": f.name, "kind": f.profile.kind, "address": f.address, "channels": list(f.profile.channels)}
@@ -232,6 +239,19 @@ def create_app(
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         return {"bands": band_choice.get()}
+
+    @app.post("/api/bands/colour")
+    def band_colour(body: ColourBody) -> dict:
+        try:
+            band_choice.set_colour(body.band, body.colour)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        return {"colours": band_choice.colours()}
+
+    @app.post("/api/bands/coloured")
+    def bands_coloured(body: OnBody) -> dict:
+        band_choice.set_coloured(body.on)
+        return {"coloured": band_choice.coloured}
 
     @app.post("/api/drops")
     def drops(body: OnBody) -> dict:

@@ -52,6 +52,7 @@
   .muted { color:var(--dim); font-size:14px; } .warn { color:var(--warn); } .bad { color:var(--danger); } .good { color:var(--ok); }
   label { display:inline-flex; gap:8px; align-items:center; }
   input[type=checkbox] { width:18px; height:18px; accent-color:var(--accent); } input[type=range] { width:220px; accent-color:var(--accent); }
+  input[type=color] { width:44px; height:32px; padding:2px; background:var(--raised); border:1px solid var(--line); border-radius:6px; cursor:pointer; }
   input[type=number], input[type=text], select { background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font:inherit; min-height:40px; max-width:100%; }
   input[type=number] { width:84px; }
   .grid label { white-space:nowrap; } .grid input[type=range] { flex:1; min-width:0; }
@@ -129,6 +130,7 @@
     <section>
       <h2>Lights</h2>
       <p class="muted">Choose what makes each light hit. <b>Bass</b>: kick drum and bassline. <b>Mid</b>: vocals and synths. <b>Treble</b>: hats and claps. Pick any mix, or none for a steady glow.</p>
+      <div class="row"><label><input type="checkbox" id="coloured"> Each sound has its own colour</label><label><input type="color" data-colour="bass"> Bass</label><label><input type="color" data-colour="mid"> Mid</label><label><input type="color" data-colour="high"> Treble</label></div>
       <div id="lights"></div>
       <div id="lightsMsg" class="bad" role="alert"></div>
     </section>
@@ -288,6 +290,11 @@ async function refresh() {
   render(seq);
 }
 
+function inkOn(hex) {  // black or white text, whichever reads better on this colour
+  const [r, g, b] = [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255) ** 2.2);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.18 ? "#000" : "#fff";
+}
+
 function chip(id, text, kind) { $(id).textContent = text; $(id).className = "chip " + kind; }
 
 function showDisconnected() {
@@ -322,10 +329,18 @@ function render(seq) {
   const linked = !!(s.link && s.link.connected);
   $("linkText").textContent = linked ? "VirtualDJ linked: the pre-scan runs the drops" : (s.link && s.link.error) || "VirtualDJ not linked: following by ear";
   $("linkText").className = linked ? "good" : "muted"; $("linkHelp").hidden = linked;
+  $("coloured").checked = s.coloured;
+  document.querySelectorAll("[data-colour]").forEach((c) => {
+    if (document.activeElement !== c) c.value = s.band_colours[c.dataset.colour];
+    c.disabled = !s.coloured;
+  });
+  for (const [bar, band] of [["mBass", "bass"], ["mMid", "mid"], ["mHigh", "high"]]) $(bar).style.background = s.coloured ? s.band_colours[band] : "";
   $("dance").checked = s.dance; $("drops").checked = s.drops;
   document.querySelectorAll("[data-band]").forEach((b) => {
     const on = (s.bands[b.dataset.follows] || []).includes(b.dataset.band);
     b.classList.toggle("active", on); b.setAttribute("aria-pressed", String(on));
+    const tint = on && s.coloured ? s.band_colours[b.dataset.band] : "";
+    b.style.background = b.style.borderColor = tint; b.style.color = tint ? inkOn(tint) : "";
   });
   $("danceNote").hidden = !s.dance || s.patterns.ok.length > 0;
   renderPatterns(s);
@@ -756,6 +771,12 @@ for (const ev of ["pointerup", "pointercancel", "pointerleave"]) $("fire").addEv
 window.addEventListener("blur", endFire);
 $("fire").oncontextmenu = (e) => e.preventDefault();
 $("sweep").onchange = () => post("/api/sweep", {mode: $("sweep").value || null}).then(refresh);
+$("coloured").onchange = () => post("/api/bands/coloured", {on: $("coloured").checked}).then(refresh);
+document.querySelectorAll("[data-colour]").forEach((c) => {
+  const send = throttle((colour) => post("/api/bands/colour", {band: c.dataset.colour, colour})
+    .then(() => { $("lightsMsg").textContent = ""; }).catch((e) => { $("lightsMsg").textContent = e.message; }), 120);
+  c.oninput = () => send(c.value); c.onchange = () => { send(c.value); c.blur(); };
+});
 $("drops").onchange = () => post("/api/drops", {on: $("drops").checked}).then(refresh);
 $("dance").onchange = () => post("/api/dance", {on: $("dance").checked}).then(refresh);
 $("audioDevice").onchange = chooseAudioDevice;
