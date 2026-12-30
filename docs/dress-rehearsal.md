@@ -177,17 +177,77 @@ channel 6 (mode) to each value. Channel 7 changes the colour or speed. Press Rel
 - [ ] Tick Strobe allowed and hold the button: it flashes, and stops by itself after 3 seconds
 - [ ] Untick Strobe allowed when finished
 
-## 11. With smoke
+## 11. Blackouts and restarts
+
+Music playing, lights running. Same laser rules as step 8: safe wall, nobody in front, hand on the mains switch.
+Switch the laser on again before each test marked (L). In every one it must go off and **stay off until you switch it
+back on**. If it doesn't, STOP using the laser.
+
+**Blackout**
+
+| Do this | What should happen | OK? |
+|---|---|---|
+| (L) Space bar | Everything dark straight away, laser off | [ ] |
+| Space again | Lights come back, laser stays off | [ ] |
+| (L) Click the Blackout button | Same as the Space bar | [ ] |
+| Space while holding the strobe button | Strobe stops, everything dark | [ ] |
+| Space during a Test blink | Blink stops, everything dark | [ ] |
+| Leave it blacked out for a minute with music on | Nothing creeps back on | [ ] |
+
+**Things going wrong**
+
+| Do this | What should happen | OK? |
+|---|---|---|
+| (L) Close the browser page, leave the black window open | Laser off within about 5 seconds, other lights carry on | [ ] |
+| Open http://127.0.0.1:8765 again | Page comes back, laser still off | [ ] |
+| (L) Pull the USB adapter out, wait 10 seconds, put it back | Lights come back by themselves, laser stays off | [ ] |
+| (L) Crash the app on purpose (below) | It restarts by itself, lights come back, laser stays off | [ ] |
+| Crash it during a blackout | It restarts, but **the blackout is forgotten**, so the lights come back on. Laser stays off | [ ] |
+
+To crash it on purpose, open PowerShell from the Start menu, paste this and press Enter:
+
+    Stop-Process -Force -Id (Get-NetTCPConnection -LocalPort 8765 -State Listen).OwningProcess
+
+- [ ] How long were the lights gone? ______ seconds. What did they do meanwhile: dark / froze / own show (circle one)
+- [ ] Don't crash it more than 5 times in a minute: it gives up on purpose
+
+**Losing the music, the PC or a cable**
+
+| Do this | What should happen | OK? |
+|---|---|---|
+| Stop the music for a minute, then start it | Calm look, page says No sound, then lights follow again | [ ] |
+| Close VirtualDJ mid-track, then open it and play | App keeps running, lights pick the music up again | [ ] |
+| (L) Put the PC to sleep for a minute, then wake it | Lights come back and the laser is off. Write down what they did while it slept: __________ | [ ] |
+| **Laser switch OFF first.** Pull the DMX cable out of the adapter, wait 10 seconds, put it back | Lights carry on. Page won't warn you, because it only sees the USB end | [ ] |
+| Pull the cable between two lights in the middle of the chain | Lights before the gap work, lights after it don't | [ ] |
+| Open the app a second time while it's running | Just opens the page, no second copy | [ ] |
+
+**After any crash or restart these go back to normal, so set them again:** laser, blackout, Auto/Calm, Follow build-ups
+and drops, laser dance, laser pattern choice, Strobe allowed, and any light you switched off.
+
+- [ ] Practise it: crash the app and get your set-up back. How long did it take? ______ seconds
+
+**Full restarts**
+
+| Do this | What should happen | OK? |
+|---|---|---|
+| Press Ctrl+C in the black window, then open the app again | Lights go out, then come back, laser off | [ ] |
+| Restart the PC, then open the app | Venue, limits, sound choices and colours are still saved, laser off | [ ] |
+| **Laser switch OFF first.** Turn the lights off at the wall, then on | Heads reset themselves, then follow the app again. Laser still shows `A021` | [ ] |
+
+**If the power trips or a DMX cable comes out at a gig:** switch the laser off in the app before you put it right. The app
+can't tell that the laser lost power or signal, so if its switch is still on, it could fire as soon as it's back.
+
+## 12. With smoke
 
 - [ ] Beams show up well, and the room isn't so thick you can't see
 - [ ] Look at the laser from the side only, never into it
 - [ ] Walk where the crowd will be, with the laser OFF, and check that no beam path crosses head height
 
-## 12. Full run
+## 13. Full run
 
 - [ ] Play a proper set for at least 30 minutes without touching anything
 - [ ] Nothing freezes, flickers or gets stuck
-- [ ] Pull the USB adapter out and put it back: lights come back by themselves, laser stays off
 - [ ] Optional: link VirtualDJ, tick Follow build-ups and drops, and see if DROP lands on the drop
 
 ## Before there is a crowd
