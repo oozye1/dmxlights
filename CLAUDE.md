@@ -4,7 +4,8 @@ Home-built sound-to-light DMX controller for a DJ. Python 3.13, Windows. The goa
 
 ## Run / test / build
 - Run: `.venv\Scripts\python.exe -m dmxlights run` (page at http://127.0.0.1:8765). `--simulate` pretends the laser and never opens the adapter (logs `data/laser_sim.csv`).
-- Normal start: `Start Lights.bat` (crash guard) or the packaged `DJ Lights.exe`.
+- Normal start: `Start Lights.bat` (crash guard). On this PC use that, not the `.exe`: Avast sandboxes each new unsigned build (seen in its `autosandbox.log`, 30 Dec 2026), which made new exes slow, hang or vanish.
+- `DMXLIGHTS_PORT=8799` tries a build or the launcher beside the one in use, without opening the browser.
 - Tests: pytest in `tests/` plus `node --test tests/js/pads.test.js`. Run all before committing.
 - Build exe: `Build Exe.bat` (PyInstaller, 1-2 min). Stop any running `DJ Lights.exe` first.
 - `data/`, `analysis/`, `*.exe` are gitignored: the user's venues and the pre-analysed track data live there. Never delete or overwrite them.

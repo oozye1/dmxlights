@@ -13,7 +13,8 @@ import traceback
 import webbrowser
 from pathlib import Path
 
-PORT = 8765
+TEST_PORT = os.environ.get("DMXLIGHTS_PORT")  # for trying a new build beside the one in use
+PORT = int(TEST_PORT or 8765)
 URL = f"http://127.0.0.1:{PORT}/"
 
 
@@ -110,7 +111,8 @@ def main() -> int:
     print("Starting the lights...\n")
     print("  Keep this window open. Closing it stops the lights.")
     print("  To quit: press Ctrl+C in this window.\n")
-    threading.Thread(target=_open_page_when_ready, daemon=True).start()
+    if not TEST_PORT:
+        threading.Thread(target=_open_page_when_ready, daemon=True).start()
     from .crash_memory import VARIABLE
 
     with tempfile.TemporaryDirectory(prefix="dmxlights-", ignore_cleanup_errors=True) as folder:

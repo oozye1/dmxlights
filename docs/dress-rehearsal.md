@@ -75,7 +75,7 @@ The order of the cables doesn't matter. The address on each light does.
 
 ## 4. Start the app
 
-- [ ] Open `DJ Lights REHEARSAL.exe` and give it up to a minute. It does not have the DROP, head movement, saved show or phone buttons yet, so skip those rows
+- [ ] Double-click `Start Lights.bat` and keep the black window open. Don't use the `.exe` files: Avast blocks new ones
 - [ ] Top of the page says **Adapter connected**
 - [ ] **Laser OFF** shows at the top, and no beam is coming out
 - [ ] Under Tools, the laser's built-in mode is **Off**
