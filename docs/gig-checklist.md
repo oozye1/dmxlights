@@ -44,6 +44,11 @@ Start the app with `python -m dmxlights run` and open http://127.0.0.1:8765/ .
    and Sound programmes and the heads' random and voice self-drive. These ignore the movement limits.
    *Pass:* each mode switches off on Blackout, on Laser off, and when the page is closed for 5 seconds.
 
+13. **VirtualDJ link.** In VirtualDJ: Settings, Options, `os2lDirectIp` = `127.0.0.1:9996`, `os2l` = auto or yes. Restart
+   VirtualDJ, play an analysed track.
+   *Pass:* the page says "VirtualDJ linked" and "exact position", and shows DROP as the drop is heard. If the lights are
+   early or late on every drop, note by how much.
+
 ## Results
 
 Not yet run on real hardware.

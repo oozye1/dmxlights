@@ -11,6 +11,7 @@ import math
 import random
 
 from .audio import AudioFeatures
+from .music import Music, MusicTracker
 from .stage import HeadIntent
 
 MAX_SPEED = 1.5  # window-widths per second
@@ -18,7 +19,6 @@ CALM_DIMMER = 0.25
 
 SCENES = ("wash", "split", "full", "chase")
 SCENE_BEATS = 8
-SCENE_MAX_SECONDS = 12.0  # move on even when no beats are detected
 
 # (red, green, blue, white)
 PALETTE = (
@@ -50,8 +50,7 @@ class LookEngine:
         self._aim = (0.5, 0.5)
         self._hue = 0.0
         self._scene = 0
-        self._scene_beats = 0
-        self._scene_age = 0.0
+        self._own = MusicTracker()  # used only when nobody hands us the shared one
         self._colour = 0
         self._pulse = 0.0  # 1.0 on a beat, fading out
         self._angle = 0.0
@@ -62,22 +61,28 @@ class LookEngine:
             p, t = self._pos[head]
             self._pos[head] = (_clamp(_approach(p, pan, limit)), _clamp(_approach(t, tilt, limit)))
 
-    def step(self, features: AudioFeatures | None, dt: float, mode: str) -> dict[str, HeadIntent]:
+    def step(self, features: AudioFeatures | None, dt: float, mode: str,
+             music: Music | None = None) -> dict[str, HeadIntent]:
         dt = max(0.0, dt)
+        music = music or self._own.step(features, dt)
         if features is None or mode == "calm":
             return self._calm(dt)
         energy = _clamp(features.energy)
-        self._advance_scene(features.beat, dt)
+        if music.section in ("breakdown", "build"):
+            return self._waiting(music, energy, dt)
+        if music.drop:
+            self._scene = SCENES.index("full")  # everything on, heads crossing, right on the drop
+        elif music.every(SCENE_BEATS):
+            self._scene = (self._scene + 1) % len(SCENES)
         scene = SCENES[self._scene]
-        if features.beat:
+        if music.ticks or music.drop:
             self._pulse = 1.0
             self._aim = (self._rng.random(), self._rng.random())
-            self._scene_beats += 1
             self._colour += 1
         self._angle += dt * (1.0 + 3.0 * energy)
         self._move(self._targets(scene), dt)
 
-        base = _clamp(energy * 1.5)
+        base = _clamp(max(energy * 1.5, 0.9 if music.section == "drop" else 0.0))
         white = _clamp(features.high)
         intents = {}
         for index, head in enumerate(("head1", "head2")):
@@ -87,12 +92,19 @@ class LookEngine:
         self._pulse = max(0.0, self._pulse - 3.0 * dt)
         return intents
 
-    def _advance_scene(self, beat: bool, dt: float) -> None:
-        self._scene_age += dt
-        if (beat and self._scene_beats >= SCENE_BEATS) or self._scene_age >= SCENE_MAX_SECONDS:
-            self._scene = (self._scene + 1) % len(SCENES)
-            self._scene_beats = 0
-            self._scene_age = 0.0
+    def _waiting(self, music: Music, energy: float, dt: float) -> dict[str, HeadIntent]:
+        """Breakdown: dim, one colour, slow circles. Build-up: brighter, faster and closing in on one point."""
+        up = music.build
+        building = music.section == "build"
+        self._colour += music.every(2 if building else 8)
+        self._pulse = 0.0
+        self._angle += dt * (0.5 + 4.5 * up)
+        reach = 0.4 * (1.0 - 0.9 * up)
+        spot = lambda a: (0.5 + reach * math.cos(a), 0.5 + reach * math.sin(a))  # noqa: E731
+        self._move({"head1": spot(self._angle), "head2": spot(self._angle + math.pi)}, dt)
+        dimmer = 0.3 + 0.6 * up if building else 0.15 + 0.25 * energy
+        r, g, b, w = PALETTE[self._colour % len(PALETTE)]
+        return {head: HeadIntent(pan, tilt, dimmer, r, g, b, max(w, 0.5 * up)) for head, (pan, tilt) in self._pos.items()}
 
     def _targets(self, scene: str) -> dict[str, tuple[float, float]]:
         pan, tilt = self._aim
@@ -142,11 +154,13 @@ class ParLook:
     def __init__(self):
         self._pulse = 0.0
 
-    def step(self, heads: dict[str, HeadIntent], features: AudioFeatures | None, dt: float, mode: str) -> dict[str, HeadIntent]:
-        if features is None or mode == "calm":
-            self._pulse, punch = 0.0, 1.0  # a steady glow
+    def step(self, heads: dict[str, HeadIntent], features: AudioFeatures | None, dt: float, mode: str,
+             music: Music | None = None) -> dict[str, HeadIntent]:
+        if features is None or mode == "calm" or (music and music.section in ("breakdown", "build")):
+            self._pulse, punch = 0.0, 1.0  # a steady glow, as bright as the heads
         else:
-            self._pulse = 1.0 if features.beat else max(0.0, self._pulse - 3.0 * max(0.0, dt))
+            beat = music.ticks > 0 or music.drop if music else features.beat
+            self._pulse = 1.0 if beat else max(0.0, self._pulse - 3.0 * max(0.0, dt))
             punch = self.REST + (1.0 - self.REST) * self._pulse
         return {par: dataclasses.replace(heads[head], dimmer=heads[head].dimmer * punch)
                 for par, head in PAR_FOLLOWS.items()}

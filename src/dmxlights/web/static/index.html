@@ -151,11 +151,14 @@
           <div><div class="meter"><div id="mBass"></div><div id="mMid"></div><div id="mHigh"></div></div>
             <div class="meterNames"><span>Bass</span><span>Mid</span><span>High</span></div></div>
           <div id="beatDot" title="Flashes on every beat the lights hear"></div>
+          <span id="section" style="margin-bottom:22px; font-weight:600; min-width:90px"></span>
           <span id="audioText" class="muted" style="margin-bottom:22px"></span>
         </div>
         <div>
           <div id="track">Nothing detected</div>
           <div id="trackInfo" class="muted"></div>
+          <div id="linkText" class="muted"></div>
+          <details id="linkHelp"><summary>How to link VirtualDJ</summary><p class="muted">In VirtualDJ open Settings, Options. Search for <b>os2lDirectIp</b> and set it to <b>127.0.0.1:9996</b>. Check that <b>os2l</b> is auto or yes. Restart VirtualDJ and load a track. If it stays unlinked, press any pad on the OS2L or DMX pads page once.</p></details>
           <div class="row" style="margin-top:14px"><label>Audio source <select id="audioDevice"></select></label></div>
           <div id="audioMsg" class="muted">Pick what your DJ software plays through, then play a track.</div>
         </div>
@@ -306,6 +309,9 @@ function render(seq) {
     $("fire").disabled = !s.strobe_enabled || s.blackout || s.strobe_wait > 0;
     $("fire").textContent = s.strobe_enabled && s.strobe_wait > 0 ? "resting " + Math.ceil(s.strobe_wait) + "s" : "HOLD TO STROBE";
   }
+  const linked = !!(s.link && s.link.connected);
+  $("linkText").textContent = linked ? "VirtualDJ linked: the pre-scan runs the drops" : (s.link && s.link.error) || "VirtualDJ not linked: following by ear";
+  $("linkText").className = linked ? "good" : "muted"; $("linkHelp").hidden = linked;
   $("dance").checked = s.dance;
   $("danceNote").hidden = !s.dance || s.patterns.ok.length > 0;
   renderPatterns(s);
@@ -322,7 +328,7 @@ function render(seq) {
   const t = s.track;
   $("track").textContent = !t ? "Nothing detected" : (t.artist ? t.artist + " - " : "") + t.title;
   $("trackInfo").textContent = !t ? "Play a track in VirtualDJ" : !t.analysed ? "Not analysed: the lights follow the sound"
-    : Math.round(t.bpm || 0) + " BPM, " + (t.confidence >= 0.7 ? "position locked" : "position estimated")
+    : Math.round(t.bpm || 0) + " BPM, " + (t.linked ? "exact position" : t.confidence >= 0.7 ? "position locked" : "position estimated")
       + (t.next_event ? ", " + t.next_event.type + " in " + Math.round(t.next_event.in) + "s" : "");
   document.querySelectorAll(".bi").forEach((b) => { const [d, m] = b.dataset.bi.split(":"); b.classList.toggle("active", (s.builtin[d] || "") === m && m !== ""); });
   $("warning").textContent = s.warning || "";
@@ -750,10 +756,11 @@ let beatsSeen = null, beatGlow = 0;
 async function drawLevels() {
   let wait = 40;
   try {
-    const { audio, beats, lights } = await api("/api/levels");
+    const { audio, beats, section, lights } = await api("/api/levels");
     ["mBass", "mMid", "mHigh"].forEach((id, i) => { $(id).style.height = (audio ? Math.max(2, Math.round(Math.sqrt(Math.min(1, audio[i])) * 90)) : 2) + "px"; });
     beatGlow = beatsSeen !== null && beats !== beatsSeen ? 1 : beatGlow * 0.75;
     beatsSeen = beats;
+    $("section").textContent = {groove: "Groove", breakdown: "Breakdown", build: "Build-up", drop: "DROP"}[section] || "";
     for (const [name, rgb] of Object.entries(lights)) {
       const lamp = $("lamp_" + name); if (!lamp) continue;
       lamp.classList.toggle("own", rgb === null);

@@ -159,6 +159,7 @@ def create_app(
             "venue": dataclasses.asdict(store.get()),
             "audio": st.get("audio"),
             "track": st.get("track"),
+            "link": st.get("link"),
             "strobe_wait": control.strobe_wait(time.monotonic()),
             "adapter": bool(st.get("adapter")),
             "simulated": bool(st.get("simulated")),
@@ -175,7 +176,7 @@ def create_app(
     @app.get("/api/levels")
     def audio_levels() -> dict:
         """Small and fast, for the audio bars. Not a sign of life: only /api/state keeps the laser armed."""
-        return levels() if levels else {"audio": None, "beats": 0, "lights": {}}
+        return levels() if levels else {"audio": None, "beats": 0, "section": None, "lights": {}}
 
     @app.get("/api/laser/monitor")
     def laser_monitor() -> dict:

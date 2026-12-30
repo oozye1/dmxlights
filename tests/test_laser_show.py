@@ -4,7 +4,8 @@ import pytest
 
 from dmxlights import stage
 from dmxlights.audio import AudioFeatures
-from dmxlights.laser_show import PATTERN_COUNT, SWEEP_SPAN, BeatClock, LaserShow, colour_at, pattern_at
+from dmxlights.laser_show import PATTERN_COUNT, SWEEP_SPAN, LaserShow, colour_at, pattern_at
+from dmxlights.music import BeatClock
 from dmxlights.venue import LaserSetup
 
 DT = 1 / 30

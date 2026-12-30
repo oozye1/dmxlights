@@ -5,6 +5,8 @@ fixes the position when the DJ pauses, cues or jumps, by lining up recent loudne
 """
 from __future__ import annotations
 
+import bisect
+import os
 import re
 import time
 from collections import deque
@@ -14,6 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from . import analysis
+from .music import DUE, Plan
 
 _TAG = re.compile(r"<(\w+)>(.*?)</\1>")
 LOCK_NEAR = 0.72  # match needed within NEAR seconds of where the history clock says we are
@@ -22,6 +25,7 @@ FAR_MARGIN = 0.1  # and it must beat the best match near the clock by this much
 NEAR = 20
 WINDOW = 30  # seconds of live sound compared
 SEARCH_LOCKED = 15  # seconds either side of the current position once locked
+PLAN_TRUST = 0.7  # match needed before the lights act on the saved events
 BAND_KEYS = ("bass", "mid", "high", "energy")
 EVAL_EVERY = 2.0
 
@@ -80,8 +84,12 @@ def _corr(a: np.ndarray, b: np.ndarray) -> float:
 
 
 class TrackFollower:
-    def __init__(self, reader: HistoryReader, analysis_dir: Path, epoch_clock=time.time):
+    def __init__(self, reader: HistoryReader | None, analysis_dir: Path, epoch_clock=time.time, link=None):
         self._reader, self._dir, self._epoch = reader, Path(analysis_dir), epoch_clock
+        self._link = link  # VirtualDjLink: when it is connected nothing has to be guessed
+        self._deck = None  # (deck, path) VirtualDJ says is playing
+        self._speed = 1.0
+        self._exact = False
         self._key = None
         self._played: Played | None = None
         self._data: dict | None = None
@@ -95,7 +103,12 @@ class TrackFollower:
     # -- feeding ---------------------------------------------------------------
     def update(self, now: float, features) -> None:
         self._now = now
-        history = self._reader.latest()
+        if self._link is not None and self._link.connected:
+            self._exact = True
+            return self._from_link(now)
+        if self._exact:  # the link has gone: start afresh by ear
+            self._exact, self._deck, self._key, self._played, self._data, self._offset = False, None, None, None, None, None
+        history = self._reader.latest() if self._reader else []
         played = history[-1] if history else None
         key = played.key if played else None
         if key != self._key or (played and played.start != self._played.start if self._played else False):
@@ -111,6 +124,30 @@ class TrackFollower:
         if self._data and now - self._last_eval >= EVAL_EVERY:
             self._last_eval = now
             self._align(now)
+
+    def _from_link(self, now: float) -> None:
+        deck = self._link.state.playing(now)
+        if deck is None:  # VirtualDJ is silent: whatever is heard comes from somewhere else
+            self._deck = self._played = self._data = self._offset = self._key = None
+            return
+        if self._deck != (deck.deck, deck.path):
+            self._deck = (deck.deck, deck.path)
+            name = re.split(r"[\\/]", deck.path)[-1]
+            try:
+                size = os.path.getsize(deck.path)
+            except OSError:
+                size = 0
+            self._played = Played(deck.path, name, size, 0.0, "", os.path.splitext(name)[0])
+            self._key = self._played.key
+            self._data = analysis.load_by_key(self._dir, self._key)
+        if self._data is None or not self._data.get("duration"):
+            self._offset = None
+            return
+        bpm = self._data.get("bpm") or 0.0
+        speed = deck.bpm / bpm if deck.bpm and bpm else 1.0
+        self._speed = speed if 0.8 <= speed <= 1.25 else 1.0  # VirtualDJ may count a track at half or double time
+        at = deck.fraction * self._data["duration"] + (now - deck.at) * self._speed
+        self._offset, self._corr = at - now, 1.0
 
     def _clock_position(self, now: float) -> float:
         return self._epoch() - self._played.start
@@ -180,12 +217,34 @@ class TrackFollower:
                     self._offset = None
 
     # -- reading ---------------------------------------------------------------
+    def plan(self) -> Plan | None:
+        """What the analysis says about now, but only while the live sound agrees on the place in the track."""
+        if self._data is None or self._offset is None or self._corr < PLAN_TRUST:
+            return None
+        at, events = self._offset + self._now, self._data.get("events", [])
+        drops = [e["start"] - at for e in events if e["type"] == "drop" and e["start"] - at > (-0.5 if self._exact else -DUE)]
+        inside = {e["type"] for e in events if e["start"] <= at < e["end"]}
+        bar_beat, period = self._beat_at(at) if self._exact else (None, None)
+        return Plan(min(drops) / self._speed if drops else None, "buildup" in inside,
+                    bool(inside & {"breakdown", "quiet"}), self._exact, bar_beat, period)
+
+    def _beat_at(self, at: float) -> tuple[float | None, float | None]:
+        """Place in the bar (0-4) and seconds per beat now, from the analysed beats."""
+        beats, bars = self._data.get("beats") or [], self._data.get("downbeats") or []
+        i = bisect.bisect_right(beats, at) - 1
+        if not 0 <= i < len(beats) - 1:
+            return None, None
+        length = beats[i + 1] - beats[i]
+        b = bisect.bisect_right(bars, beats[i] + 0.01) - 1
+        whole = i - bisect.bisect_left(beats, bars[b] - 0.01) if b >= 0 else i
+        return whole % 4 + (at - beats[i]) / length, length / self._speed
+
     def state(self) -> dict | None:
         if self._played is None:
             return None
         p = self._played
         out = {"artist": p.artist, "title": p.title, "analysed": self._data is not None,
-               "position": None, "confidence": 0.0, "bpm": None, "next_event": None}
+               "position": None, "confidence": 0.0, "bpm": None, "next_event": None, "linked": self._exact}
         if self._data is None:
             return out
         locked = self._offset is not None

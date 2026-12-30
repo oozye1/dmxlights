@@ -1,8 +1,7 @@
 """LaserShow: moves the laser in time with the music, counted in beats.
 
-Nothing here is random. BeatClock turns the live beats into a steady musical position, and
-every change (pattern, colour, size, rotation, beam sweep) is a function of that position, so
-the same music gives the same show.
+Nothing here is random. Every change (pattern, colour, size, rotation, beam sweep) follows the shared
+MusicTracker, so it lands together with the heads and the same music gives the same show.
 
 It only proposes values; OutputStage decides what reaches the wire. The set-up aim, the
 dots/lines setting and whether the laser is on are never changed here.
@@ -11,10 +10,10 @@ from __future__ import annotations
 
 import dataclasses
 import math
-from collections import deque
 from dataclasses import dataclass
 
 from .audio import AudioFeatures
+from .music import Music, MusicTracker
 from .patterns import PATTERN_COUNT, slot_of
 from .venue import LaserSetup
 
@@ -43,80 +42,18 @@ class ShowStyle:
     v_flip_beats: int = 64
     sweep_beats: int = 8  # one full left-right-left
     fan: bool = True
+    small: float = 0.0  # 0 = set-up size, 1 = smallest; a build-up grows back from this to the set-up size
 
 
 STYLES = {
-    "auto": ShowStyle(),
+    "groove": ShowStyle(),
+    "breakdown": ShowStyle(pattern_beats=0, colour_beats=16, pulse_beats=0, rotate_beats=64,
+                           h_flip_beats=0, v_flip_beats=0, sweep_beats=16, fan=False, small=0.6),
+    "build": ShowStyle(pattern_beats=0, colour_beats=4, rotate_beats=16, small=0.6),
+    "drop": ShowStyle(pattern_beats=8, colour_beats=4, rotate_beats=16, h_flip_beats=32, v_flip_beats=32, sweep_beats=4),
     "calm": ShowStyle(pattern_beats=0, colour_beats=0, pulse_beats=0, rotate_beats=64,
                       h_flip_beats=0, v_flip_beats=0, sweep_beats=32, fan=False),
 }
-
-
-class BeatClock:
-    """A steady count of beats: follows the live beats, keeps going when some are missed.
-
-    `bpm` is the analysed tempo of the playing track, when known. The live beats still set the
-    exact speed (the DJ may have pitched the track), but only within TOLERANCE of it.
-    """
-
-    DEFAULT_PERIOD = 0.5  # 120 BPM, until the music says otherwise
-    TOLERANCE = 0.12
-    _FAST, _SLOW = 0.3, 0.75  # seconds per beat: 200 and 80 BPM
-    _CLOSEST = 0.2  # seconds: anything sooner is the same hit again
-
-    def __init__(self):
-        self.position = 0.0
-        self.period = self.DEFAULT_PERIOD
-        self._since: float | None = None  # time since the last live beat
-        self._gaps: deque[float] = deque(maxlen=12)
-        self._bpm: float | None = None
-        self._off_beat = 0
-
-    def step(self, beat: bool, dt: float, bpm: float | None = None) -> float:
-        bpm = bpm if bpm and 40 <= bpm <= 250 else None
-        if bpm != self._bpm:  # another track: learn its tempo afresh
-            self._bpm = bpm
-            self._gaps.clear()
-            if bpm:
-                self.period = 60.0 / bpm
-        self.position += dt / self.period
-        if self._since is not None:
-            self._since += dt
-        if beat and (self._since is None or self._since >= self._CLOSEST):
-            self._learn_tempo()
-            self._since = 0.0
-            self._pull_into_step()
-        return self.position
-
-    def _learn_tempo(self) -> None:
-        if self._since is None:
-            return
-        if self._bpm:
-            ref = 60.0 / self._bpm
-            beats = max(1, round(self._since / ref))  # a gap may span several beats
-            gap = self._since / beats
-            if beats > 4 or abs(gap / ref - 1) > self.TOLERANCE:
-                return
-        else:
-            gap = self._since
-            if not self._FAST <= gap <= self._SLOW:
-                return
-        self._gaps.append(gap)
-        if len(self._gaps) >= 4:
-            mid = sorted(self._gaps)[len(self._gaps) // 2]
-            near = [g for g in self._gaps if abs(g / mid - 1) <= self.TOLERANCE]
-            self.period = sum(near) / len(near)
-
-    def _pull_into_step(self) -> None:
-        error = round(self.position) - self.position
-        if abs(error) <= 0.25:
-            self.position += 0.4 * error  # never crosses a whole beat, so the count never goes back
-            self._off_beat = 0
-            return
-        self._off_beat += 1
-        if self._off_beat >= 4:  # really out of step, not just a stray hit
-            self.position = float(math.ceil(self.position))
-            self._off_beat = 0
 
 
 def pattern_at(change: int, first: int, allowed: frozenset[int] = ALL_PATTERNS) -> int:
@@ -150,17 +87,22 @@ def _glide(start: int, beat: float, beats: float) -> int:
 
 class LaserShow:
     def __init__(self):
-        self.clock = BeatClock()
+        self._own = MusicTracker()  # used only when nobody hands us the shared one
         self._quiet_for = 0.0
-        self._shape_from: float | None = None  # clock position where the shape show started
-        self._sweep_from: tuple[str, float] | None = None
+        self._position = 0.0
+        self._dancing = False
+        self._patterns = self._colours = self._blade = 0  # changes made so far
+        self._turn = {"rotation": 0.0, "h_flip": 0.0, "v_flip": 0.0}  # there-and-backs made so far
+        self._swing = 0.0  # full sweeps made so far
+        self._sweep: str | None = None
 
     def step(self, features: AudioFeatures | None, dt: float, mode: str, setup: LaserSetup,
              dance: bool = False, sweep: str | None = None, bpm: float | None = None,
-             allowed: frozenset[int] = ALL_PATTERNS) -> tuple[LaserSetup | None, int]:
+             allowed: frozenset[int] = ALL_PATTERNS, music: Music | None = None) -> tuple[LaserSetup | None, int]:
         """(animated shape or None for the still set-up, sideways aim offset)."""
         dt = min(_MAX_DT, max(0.0, dt))
-        position = self.clock.step(features is not None and features.beat, dt, bpm)
+        music = music or self._own.step(features, dt, bpm)
+        beats, self._position = min(1.0, max(0.0, music.position - self._position)), music.position
         if features is None:
             self._quiet_for = SILENCE_SECONDS
         elif max(features.bass, features.mid, features.high, features.energy) < SILENCE:
@@ -168,38 +110,48 @@ class LaserShow:
         else:
             self._quiet_for = 0.0
         if self._quiet_for >= SILENCE_SECONDS:  # no music: still shape, still beam
-            self._shape_from = self._sweep_from = None
+            self._dancing, self._sweep = False, None
             return None, 0
-        style = STYLES.get(mode, STYLES["auto"])
-        return self._shape(position, style, setup, dance, allowed), self._aim(position, style, sweep)
+        style = STYLES["calm"] if mode == "calm" else STYLES[music.section]
+        return self._shape(music, beats, style, setup, dance, allowed), self._aim(music, beats, style, sweep)
 
-    def _shape(self, position: float, style: ShowStyle, setup: LaserSetup, dance: bool,
+    def _shape(self, music: Music, beats: float, style: ShowStyle, setup: LaserSetup, dance: bool,
                allowed: frozenset[int]) -> LaserSetup | None:
         if not dance:
-            self._shape_from = None
+            self._dancing = False
             return None
-        if self._shape_from is None:
-            self._shape_from = math.floor(position)
-        beat = position - self._shape_from
-        done = lambda every: int(beat // every) if every else 0  # noqa: E731
-        small = done(style.pulse_beats) % 2 == 1
+        if not self._dancing:
+            self._dancing, self._patterns, self._colours = True, 0, 0
+            self._turn = dict.fromkeys(self._turn, 0.0)
+        elif music.drop and style.pattern_beats:  # a new look lands with the drop
+            self._patterns += 1
+            self._colours += 1
+        else:
+            self._patterns += music.every(style.pattern_beats)
+            self._colours += music.every(style.colour_beats)
+        for ch, every in (("rotation", style.rotate_beats), ("h_flip", style.h_flip_beats), ("v_flip", style.v_flip_beats)):
+            self._turn[ch] += beats / every if every else 0.0
+        small = style.small * (1.0 - music.build)
+        if style.pulse_beats and music.count // style.pulse_beats % 2 == 1:
+            small = max(small, PULSE_DEPTH)
         return dataclasses.replace(
             setup,
-            pattern=pattern_at(done(style.pattern_beats), setup.pattern, allowed),
-            colour=colour_at(done(style.colour_beats), setup.colour),
-            size=round(setup.size + (SIZE_SMALLEST - setup.size) * PULSE_DEPTH) if small else setup.size,
-            rotation=_glide(setup.rotation, beat, style.rotate_beats),
-            h_flip=_glide(setup.h_flip, beat, style.h_flip_beats),
-            v_flip=_glide(setup.v_flip, beat, style.v_flip_beats),
+            pattern=pattern_at(self._patterns, setup.pattern, allowed),
+            colour=colour_at(self._colours, setup.colour),
+            size=round(setup.size + (SIZE_SMALLEST - setup.size) * small),
+            **{ch: _glide(getattr(setup, ch), turns, 1) for ch, turns in self._turn.items()},
         )
 
-    def _aim(self, position: float, style: ShowStyle, sweep: str | None) -> int:
+    def _aim(self, music: Music, beats: float, style: ShowStyle, sweep: str | None) -> int:
         if sweep not in ("sweep", "fan"):
-            self._sweep_from = None
+            self._sweep = None
             return 0
-        if self._sweep_from is None or self._sweep_from[0] != sweep:
-            self._sweep_from = (sweep, position if sweep == "sweep" else math.floor(position))
-        beat = position - self._sweep_from[1]
+        if self._sweep != sweep:
+            self._sweep, self._swing, self._blade = sweep, 0.0, 0
+        elif sweep == "fan":
+            self._blade += music.ticks
+        else:
+            self._swing += beats / style.sweep_beats
         if sweep == "fan":
-            return round(SWEEP_SPAN * FAN_STOPS[int(beat) % len(FAN_STOPS)]) if style.fan else 0
-        return round(SWEEP_SPAN * math.sin(2 * math.pi * beat / style.sweep_beats))
+            return round(SWEEP_SPAN * FAN_STOPS[self._blade % len(FAN_STOPS)]) if style.fan else 0
+        return round(SWEEP_SPAN * math.sin(2 * math.pi * self._swing))

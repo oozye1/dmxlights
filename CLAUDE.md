@@ -14,7 +14,9 @@ Home-built sound-to-light DMX controller for a DJ. Python 3.13, Windows. The goa
 - `launcher.py`: crash guard. Restarts the worker on a crash or a frozen engine (laser off on restart); gives up after more than 5 crashes in a minute.
 - `web/app.py` (FastAPI) + `web/static/index.html` (one file, tabs Live / Set-up / Tools; use `textContent`, never `innerHTML`). `/api/levels` is the fast feed for audio bars and light colours.
 - Audio: WASAPI loopback of the DJ's output (Steinberg UR12), automatic level control. No ASIO: not needed.
-- Beat tracking: BeatClock plus per-track analysis. VirtualDJ history only hints at the track (YouTube plays never appear there).
+- `music.py`: one MusicTracker (beat, bar, section) that heads, pars and laser all follow. Sections: groove, breakdown, build, drop. It never arms the laser and never strobes.
+- `os2l.py`: VirtualDJ connects to us on 127.0.0.1:9996 (its option `os2lDirectIp`) and sends file path, 0-1 position (about 10 a second), play and BPM. With that link the saved analysis runs beats and drops exactly. Without it: VirtualDJ history as a hint, plus listening (finds only about 1 drop in 5).
+- Message format came from another developer's recording (GitHub kernel-machine/KLight issue 108); not yet confirmed against this user's VirtualDJ.
 
 ## Patch (DMX addresses)
 | Light | Address | Notes |
@@ -35,7 +37,7 @@ Home-built sound-to-light DMX controller for a DJ. Python 3.13, Windows. The goa
 - Not yet tried on real lights: test buttons, colour lamps, strobe, AIMKAP pars, crash restart on the real adapter.
 - The laser reportedly ignores commands. Check its menu shows `A021`, then the Laser monitor (Tools tab) for "Told to FIRE".
 - Audited 29 Dec 2026: the laser profile matches the printed manual on all 10 channels. The manual does not give pattern value boundaries, colour values, which way is up on channel 7, or what happens when DMX is lost.
-- Proposed next, not built: one shared beat/bar/section tracker from live sound, heads and laser coordinated by section, user-saved looks, then a per-track timeline.
+- Proposed next, not built: user-saved looks, then a per-track timeline.
 - Test in a scratch folder on another port (e.g. 8799) so the user's `data/` isn't touched.
 
 ## Working with the user

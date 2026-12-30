@@ -70,19 +70,21 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
                                      args=(buf, patch.channels_used, stop_proc, sim_log))
     stop = threading.Event()
 
-    follower = None
     history = vdj_history or Path.home() / "Documents" / "VirtualDJ" / "History"
-    if Path(history).is_dir():
-        from .nowplaying import HistoryReader, TrackFollower
+    from .nowplaying import HistoryReader, TrackFollower
+    from .os2l import PORT as LINK_PORT, VirtualDjLink
 
-        follower = TrackFollower(HistoryReader(history), Path.cwd() / "analysis")
-        engine.follower = follower
+    link = VirtualDjLink(LINK_PORT if not simulate else 0)  # a simulation must not take the real one's place
+    link.start()
+    follower = TrackFollower(HistoryReader(history) if Path(history).is_dir() else None, Path.cwd() / "analysis", link=link)
+    engine.follower = follower
 
     def status() -> dict:
         f = engine.last_features
         return {
             "audio": None if f is None else {"bass": f.bass, "mid": f.mid, "high": f.high, "energy": f.energy, "gain": f.gain},
-            "track": follower.state() if follower else None,
+            "track": follower.state(),
+            "link": {"connected": link.connected, "port": link.port, "error": link.error},
             "adapter_reconnects": buf.reconnects,
             "simulated": simulate,
             "adapter": buf.connected,
@@ -102,7 +104,7 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
 
     def levels() -> dict:
         f = engine.last_features
-        return {"audio": None if f is None else [f.bass, f.mid, f.high], "beats": engine.beats,
+        return {"audio": None if f is None else [f.bass, f.mid, f.high], "beats": engine.beats, "section": engine.section,
                 "lights": preview(patch, frame_for_wire(buf, time.monotonic(), patch.channels_used))}
 
     app = create_app(control, store, patch, data_dir / "venues", status, audio=choice, monitor=monitor, levels=levels,
@@ -127,6 +129,7 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
         stop.set()
         thread.join(timeout=2)
         audio.stop()
+        link.stop()
         stop_proc.set()
         sender.join(timeout=3)  # sender writes zeros on stop
     return 0
