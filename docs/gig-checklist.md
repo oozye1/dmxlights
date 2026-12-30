@@ -29,8 +29,11 @@ Start the app with `python -m dmxlights run` and open http://127.0.0.1:8765/ .
    together, and a chase, with the heads mirroring, crossing and circling. The strobe is manual: tick
    "Strobe allowed", then hold the button (3 s at most, then a 5 s rest).
    *Pass:* both heads stay inside the box through every effect.
-10. **Laser dance.** Aim at a safe wall, hand on the power switch. Arm the laser, tick "Laser dance", play music.
-   Dance assumes a higher size value means a larger shape: check with the Size slider first.
+10. **Laser pattern check.** Aim at a safe wall, nobody in front, hand on the power switch. Set-up tab, "Laser pattern
+   check": arm the laser, press Start, and pass or reject each of the 51 patterns. Dance only uses the passed ones.
+   A larger size value is a SMALLER shape (the manual says so): confirm with the Size slider first.
+   Then tick "Laser dance" on the Live tab and play music.
+   Before any public use, fit a physical mask that blocks the lower part of the beam, and keep the mains switch in reach.
    *Pass:* no pattern, rotation or flip reaches below head height or outside the safe wall.
 
 11. **Par can.** Address 31. In Auto mode it runs its own sound-to-light mode (channel 6); Calm and Blackout turn it

@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from .patch import Patch
+from .patterns import slot_of
 from .venue import HeadConfig, LaserSetup, VenueConfig
 
 LASER_ON_MODE = 96  # inside the laser's manual range (64-127)
@@ -25,6 +26,8 @@ SWEEP_SPAN = 24
 
 # The only laser channels dance mode may change. Mode, aim and dots always come from the set-up.
 _LASER_DANCE = ("pattern", "rotation", "h_flip", "v_flip", "size", "colour")
+# These change where the beams go, so they only move for a pattern someone has checked at a safe wall.
+_NEEDS_CHECK = ("pattern", "rotation", "h_flip", "v_flip")
 
 # Per-channel upper limits for the laser while it is "on" (manual mode).
 _LASER_MAX = {
@@ -85,6 +88,7 @@ class OutputStage:
         no_strobe: frozenset[str] = frozenset(),
         flash: bool | None = None,
         test: tuple[str, bool] | None = None,
+        checked: frozenset[int] = frozenset(),
     ) -> bytes:
         builtin = builtin or {}
         frame = bytearray(512)
@@ -98,7 +102,7 @@ class OutputStage:
                 if not dark and builtin.get("head") in HEAD_MACRO:
                     frame[base + pf.profile.offset("macro")] = HEAD_MACRO[builtin["head"]]
             elif kind == "laser":
-                self._laser(frame, base, pf, venue, laser_on and not dark, dance, builtin, sweep)
+                self._laser(frame, base, pf, venue, laser_on and not dark, dance, builtin, sweep, checked)
             elif kind == "par":
                 if not dark:
                     self._par(frame, base, pf, heads.get(pf.name, HeadIntent()), may_strobe)
@@ -176,14 +180,15 @@ class OutputStage:
             frame[base + off("strobe")] = _byte(8 + s * 247)
 
     # -- laser ---------------------------------------------------------------
-    def _laser(self, frame, base, pf, venue, on: bool, dance: LaserSetup | None, builtin: Mapping, sweep: int = 0):
+    def _laser(self, frame, base, pf, venue, on: bool, dance: LaserSetup | None, builtin: Mapping, sweep: int = 0,
+               checked: frozenset[int] = frozenset()):
         if not on:
             return  # every laser channel stays 0
         off = pf.profile.offset
         frame[base + off("mode")] = LASER_ON_MODE
         for ch, top in _LASER_MAX.items():
             value = getattr(venue.laser, ch)
-            if dance is not None and ch in _LASER_DANCE:
+            if dance is not None and ch in _LASER_DANCE and (ch not in _NEEDS_CHECK or slot_of(dance.pattern) in checked):
                 value = getattr(dance, ch)
                 if ch == "size":
                     value = max(value, venue.laser.size)  # larger value = smaller pattern: never bigger than set up

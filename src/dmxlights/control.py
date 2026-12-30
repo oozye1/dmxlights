@@ -15,7 +15,6 @@ STROBE_REST_SECONDS = 5.0  # before the next burst
 STROBE_HZ = 3.5  # flashes a second: event-safety guidance is 4 at most, and frames can land a little early
 _NO_BUILTIN = {"head": None, "laser": None, "laser_programme": 0}
 
-
 TEST_SECONDS = 3.0  # "Test" on the page: one light blinks white, slowly, for this long
 
 
@@ -33,6 +32,7 @@ class ControlState:
         self._builtin = dict(_NO_BUILTIN)  # the devices' own modes: off at every start, never saved
         self._overrides: dict[str, dict[str, int]] = {}
         self._no_strobe: set[str] = set()  # lights that never strobe, even when strobe is allowed; never saved
+        self._check: tuple[int, float] | None = None  # (laser pattern being checked, start)
         self._test: tuple[str, float] | None = None  # (light, start)
         self._off: set[str] = set()  # lights switched off by hand: all on at every start, never saved
         self._page_seen_at: float | None = None
@@ -70,12 +70,14 @@ class ControlState:
                 return False
             self._laser_on = bool(on)
             if not on:
+                self._check = None
                 self._sweep = None  # re-arming always starts with a still beam
             return True
 
     def reset_laser(self) -> None:
         with self._lock:
             self._laser_on = False
+            self._check = None
             self._sweep = None
             self._builtin["laser"] = None
 
@@ -83,6 +85,7 @@ class ControlState:
     def engage_blackout(self) -> None:
         with self._lock:
             self._blackout = True
+            self._check = None
             self._test = None
             self._strobe_from = None
             self._laser_on = False
@@ -143,6 +146,7 @@ class ControlState:
         with self._lock:
             self._builtin[device] = mode  # never touches the laser switch
             if device == "laser":
+                self._check = None
                 self._builtin["laser_programme"] = programme
 
     def builtin(self) -> dict:
@@ -163,6 +167,25 @@ class ControlState:
     def set_dance(self, on: bool) -> None:
         with self._lock:
             self._dance = bool(on)  # never touches the laser switch
+
+    # -- checking laser patterns at a safe wall --------------------------------
+    def check_pattern(self, slot: int | None, now: float) -> bool:
+        """Show one pattern on its own, moving, to be judged. Never arms the laser: it must be on already."""
+        with self._lock:
+            if slot is None:
+                self._check = None
+                return True
+            if not self._laser_on:
+                return False
+            self._builtin["laser"] = None
+            self._sweep = None
+            self._check = (slot, now)
+            return True
+
+    def pattern_check(self, now: float) -> tuple[int, float] | None:
+        """(pattern, seconds it has been showing) while one is being checked."""
+        with self._lock:
+            return None if self._check is None else (self._check[0], max(0.0, now - self._check[1]))
 
     # -- one light on or off (the laser has its own switch) --------------------
     def set_fixture(self, name: str, on: bool) -> None:
@@ -227,6 +250,7 @@ class ControlState:
         with self._lock:
             if self._page_seen_at is not None and now - self._page_seen_at > timeout:
                 self._laser_on = False
+                self._check = None
                 self._sweep = None
                 self._builtin = dict(_NO_BUILTIN)
                 self._strobe_from = None
@@ -241,6 +265,7 @@ class ControlState:
                 "strobe_enabled": self._strobe,
                 "dance": self._dance,
                 "sweep": self._sweep,
+                "checking": None if self._check is None else self._check[0],
                 "off": sorted(self._off),
                 "no_strobe": sorted(self._no_strobe),
                 "builtin": dict(self._builtin),

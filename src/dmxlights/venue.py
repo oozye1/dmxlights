@@ -33,7 +33,7 @@ class HeadConfig:
 @dataclass(frozen=True)
 class LaserSetup:
     pattern: int = 0
-    size: int = 0
+    size: int = 63  # the smallest: on this laser a larger value is a smaller pattern
     colour: int = 0
     rotation: int = 0
     h_flip: int = 0

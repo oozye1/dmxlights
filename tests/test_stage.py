@@ -158,7 +158,7 @@ WILD = LaserSetup(pattern=100, size=63, colour=250, rotation=250, h_flip=200, v_
 
 
 def test_dance_changes_only_animated_channels_and_keeps_limits():
-    f = OutputStage(default_patch()).render(VENUE, {}, True, False, False, {}, dance=WILD)
+    f = OutputStage(default_patch()).render(VENUE, {}, True, False, False, {}, dance=WILD, checked=frozenset({20}))
     assert f[20] == LASER_ON_MODE
     assert f[21] == 100 and f[28] == 127
     assert (f[22], f[23], f[24]) == (127, 127, 127)

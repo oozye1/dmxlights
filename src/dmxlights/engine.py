@@ -6,9 +6,10 @@ import threading
 import time
 
 from .control import ControlState
-from .laser_show import LaserShow
+from .laser_show import LaserShow, check_shape
 from .looks import LookEngine, ParLook
 from .patch import Patch
+from .patterns import PatternMarks
 from .sender import FrameBuffer
 from .stage import OutputStage
 from .venue import VenueStore
@@ -30,6 +31,7 @@ class Engine:
         self._errors = 0
         self._show = LaserShow()
         self._pars = ParLook()
+        self.patterns = PatternMarks()  # none passed until told otherwise
         self.follower = None  # optional: which track is playing and where (never allowed to stop the lights)
 
     def tick(self, now: float, dt: float) -> None:
@@ -56,15 +58,19 @@ class Engine:
         pars = self._pars.step(heads, feats, dt, self.control.mode)
         if now < self._hold_until:  # dark while the heads travel to their pose
             heads = {k: dataclasses.replace(v, dimmer=0.0, strobe=0.0) for k, v in heads.items()}
+        checked = self.patterns.ok
         dance, sweep = self._show.step(feats, dt, self.control.mode, venue.laser,
-                                       dance=self.control.dance, sweep=self.control.sweep, bpm=bpm)
+                                       dance=self.control.dance, sweep=self.control.sweep, bpm=bpm, allowed=checked)
+        checking = self.control.pattern_check(now)
+        if checking is not None:  # a person is judging this pattern at a safe wall: show it and nothing else
+            dance, sweep, checked = check_shape(venue.laser, *checking), 0, frozenset({checking[0]})
         frame = self.stage.render(
             venue, {**heads, **pars}, self.control.laser_on, self.control.blackout,
             self.control.strobe_enabled, self.control.overrides(), dance=dance,
             par_sound=self.control.mode == "auto", builtin=self.control.builtin(), sweep=sweep,
             off=self.control.off, no_strobe=self.control.no_strobe,
             flash=None if now < self._hold_until else self.control.strobe_flash(now),
-            test=self.control.test_flash(now),
+            test=self.control.test_flash(now), checked=checked,
         )
         self.buf.write(frame, now)
         self.buf.ack_reconnects(self._reconnects_seen)

@@ -186,13 +186,13 @@ def test_load_venue_does_not_arm_laser(env):
     assert control.laser_on is False
 
 
-def test_load_venue_leaves_armed_laser_unchanged_and_clears_overrides(env):
+def test_load_venue_switches_the_laser_off_and_clears_overrides(env):
     control, _, venues, c = env
     save_venue(venues / "club.json", CLUB)
     control.set_laser(True)
     control.set_override("head1", "pan", 5)
     c.post("/api/venues/load", json={"name": "club"})
-    assert control.laser_on is True and control.overrides() == {}
+    assert control.laser_on is False and control.overrides() == {}
 
 
 def test_load_missing_and_corrupt_venue(env):

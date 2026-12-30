@@ -25,7 +25,8 @@ Home-built sound-to-light DMX controller for a DJ. Python 3.13, Windows. The goa
 | AIMKAP par 1 / 2 (7ch) | 51 / 61 | ch6 = mode (211-255 audio), not strobe |
 
 ## Safety rules: never weaken these
-- Laser is OFF at start, reconnect, exit, blackout, and when the page is lost for 5 s. Only the Laser switch arms it. Aim height capped, sweep limited, size never larger than set-up.
+- Laser is OFF at start, reconnect, exit, blackout, and when the page is lost for 5 s. Only the Laser switch arms it. Aim height capped, sweep limited, size never larger than set-up. Loading a venue switches the laser off.
+- Laser dance only uses, turns and flips patterns a person passed in the pattern check (`patterns.py`, saved in `data/laser_patterns.json`; missing file = none passed). `stage.py` enforces it.
 - **Never enable real laser output during development or testing; use `--simulate`.** No automatic audience scanning, no arbitrary beam positioning, no bypassing the laser's interlocks. Software stops supplement hardware safety, they don't replace it.
 - Strobe is manual only: master "Strobe allowed" (off at start) plus a hold button, 3 s max, 5 s rest, 3.5 Hz (keep under 4 flashes per second). Music never triggers strobe.
 - Blackout (Space bar) kills everything including test flashes and strobe.
@@ -33,7 +34,8 @@ Home-built sound-to-light DMX controller for a DJ. Python 3.13, Windows. The goa
 ## Status and open items
 - Not yet tried on real lights: test buttons, colour lamps, strobe, AIMKAP pars, crash restart on the real adapter.
 - The laser reportedly ignores commands. Check its menu shows `A021`, then the Laser monitor (Tools tab) for "Told to FIRE".
-- Not approved yet: laser plan steps 3-5 (shared section state, presets, dedicated laser panel), chorus detection, OS2L.
+- Audited 29 Dec 2026: the laser profile matches the printed manual on all 10 channels. The manual does not give pattern value boundaries, colour values, which way is up on channel 7, or what happens when DMX is lost.
+- Proposed next, not built: one shared beat/bar/section tracker from live sound, heads and laser coordinated by section, user-saved looks, then a per-track timeline.
 - Test in a scratch folder on another port (e.g. 8799) so the user's `data/` isn't touched.
 
 ## Working with the user

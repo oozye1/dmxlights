@@ -34,6 +34,8 @@ def rig(tmp_path):
     store = VenueStore(tmp_path / "v.json")
     store.update(VenueConfig("t", None, {}, SETUP))
     eng = Engine(patch, store, control, OutputStage(patch), RandomAudio(), LookEngine(seed=1), buf)
+    for slot in range(0, 51, 2):
+        eng.patterns.mark(slot, True)
     laser = find_laser(patch)
 
     def step(i):

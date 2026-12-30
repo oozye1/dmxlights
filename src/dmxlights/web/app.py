@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from ..audio import AudioChoice
 from ..control import ControlState
 from ..patch import Patch
+from ..patterns import PATTERN_COUNT, PatternMarks
 from ..venue import HeadConfig, MovementWindow, VenueError, VenueStore, load_venue, save_venue
 
 DEFAULT_HOST = "127.0.0.1"
@@ -86,6 +87,15 @@ class BuiltinBody(BaseModel):
     confirm: bool = False
 
 
+class CheckBody(BaseModel):
+    pattern: int | None = None
+
+
+class MarkBody(BaseModel):
+    pattern: int
+    ok: bool | None = None
+
+
 class NameBody(BaseModel):
     name: str
 
@@ -99,11 +109,13 @@ def create_app(
     audio: AudioChoice | None = None,
     monitor: Callable[[], dict] | None = None,
     levels: Callable[[], dict] | None = None,
+    patterns: PatternMarks | None = None,
 ) -> FastAPI:
     app = FastAPI(title="dmxlights")
     # blocks DNS-rebinding: a website cannot reach this API under its own hostname
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
     venues_dir = Path(venues_dir)
+    marks = patterns if patterns is not None else PatternMarks()
     venue_lock = threading.Lock()  # held across every read-modify-write of the active venue
 
     def fixture_or_404(name: str):
@@ -153,6 +165,7 @@ def create_app(
             "adapter_reconnects": st.get("adapter_reconnects", 0),
             "warning": st.get("warning") or store.warning,
             "overrides": control.overrides(),
+            "patterns": {"count": PATTERN_COUNT, "ok": sorted(marks.ok), "bad": sorted(marks.bad)},
             "fixtures": [
                 {"name": f.name, "kind": f.profile.kind, "address": f.address, "channels": list(f.profile.channels)}
                 for f in patch.fixtures
@@ -239,6 +252,34 @@ def create_app(
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         return control.snapshot()
+
+    @app.post("/api/patterns/check")
+    def patterns_check(body: CheckBody) -> dict:
+        if body.pattern is not None and not 0 <= body.pattern < PATTERN_COUNT:
+            raise HTTPException(400, f"pattern must be 0-{PATTERN_COUNT - 1}")
+        if not control.check_pattern(body.pattern, time.monotonic()):
+            raise HTTPException(409, "switch the laser on first, aimed at a safe wall")
+        return control.snapshot()
+
+    @app.post("/api/patterns/mark")
+    def patterns_mark(body: MarkBody) -> dict:
+        if body.ok and control.snapshot()["checking"] != body.pattern:
+            raise HTTPException(409, "a pattern can only be passed while it is showing")
+        try:
+            marks.mark(body.pattern, body.ok)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        except OSError as e:
+            raise HTTPException(500, f"not saved: {e}") from None
+        return {"ok": True}
+
+    @app.post("/api/patterns/clear")
+    def patterns_clear() -> dict:
+        try:
+            marks.clear()
+        except OSError as e:
+            raise HTTPException(500, f"not saved: {e}") from None
+        return {"ok": True}
 
     @app.post("/api/builtin")
     def builtin(body: BuiltinBody) -> dict:
@@ -343,9 +384,10 @@ def create_app(
             cfg = load_venue(path)
         except VenueError as e:
             raise HTTPException(400, str(e)) from None
+        control.reset_laser()  # another venue is another aim: never swing a live beam there
         with venue_lock:
             update_store(cfg)
-        control.clear_overrides()  # loading a venue never touches the laser switch
+        control.clear_overrides()
         return {"ok": True}
 
     return app

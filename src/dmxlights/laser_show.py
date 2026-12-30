@@ -15,9 +15,11 @@ from collections import deque
 from dataclasses import dataclass
 
 from .audio import AudioFeatures
+from .patterns import PATTERN_COUNT, slot_of
 from .venue import LaserSetup
 
-PATTERN_COUNT = 51  # the manual: 51 patterns over 0-255, so five values each
+ALL_PATTERNS = frozenset(range(PATTERN_COUNT))
+CHECK_SECONDS = {"rotation": 4.0, "h_flip": 10.0, "v_flip": 16.0}  # there and back, while a pattern is being checked
 _PATTERN_STRIDE = 20  # shares no factor with 51: all 51 patterns are shown before one comes back
 COLOURS = (10, 30, 50, 70, 90, 110)
 SIZE_SMALLEST = 63  # on this laser a LARGER size value is a SMALLER pattern
@@ -117,11 +119,19 @@ class BeatClock:
             self._off_beat = 0
 
 
-def pattern_at(change: int, first: int) -> int:
-    """The pattern after `change` changes, starting from the set-up one."""
-    slot = min(PATTERN_COUNT - 1, first // 5)
-    n = change % PATTERN_COUNT
-    return first if n == 0 else (slot + n * _PATTERN_STRIDE) % PATTERN_COUNT * 5 + 2
+def pattern_at(change: int, first: int, allowed: frozenset[int] = ALL_PATTERNS) -> int:
+    """The pattern after `change` changes, starting from the set-up one. Only `allowed` patterns are
+    used, each once before any comes back; with none allowed it stays on the set-up pattern."""
+    start = slot_of(first)
+    order = [s for s in ((start + n * _PATTERN_STRIDE) % PATTERN_COUNT for n in range(PATTERN_COUNT)) if s in allowed]
+    slot = order[change % len(order)] if order else start
+    return first if slot == start else slot * 5 + 2
+
+
+def check_shape(setup: LaserSetup, slot: int, seconds: float) -> LaserSetup:
+    """One pattern going through every turn and flip the dance can give it, for a person to judge."""
+    turns = {ch: _glide(0, seconds, period) for ch, period in CHECK_SECONDS.items()}
+    return dataclasses.replace(setup, pattern=slot * 5 + 2, **turns)
 
 
 def colour_at(change: int, first: int) -> int:
@@ -130,7 +140,7 @@ def colour_at(change: int, first: int) -> int:
     return first if n == 0 else COLOURS[(nearest + n) % len(COLOURS)]
 
 
-def _glide(start: int, beat: float, beats: int) -> int:
+def _glide(start: int, beat: float, beats: float) -> int:
     """There and back over the 0-127 position range in `beats`, beginning at `start`."""
     if not beats:
         return start
@@ -146,7 +156,8 @@ class LaserShow:
         self._sweep_from: tuple[str, float] | None = None
 
     def step(self, features: AudioFeatures | None, dt: float, mode: str, setup: LaserSetup,
-             dance: bool = False, sweep: str | None = None, bpm: float | None = None) -> tuple[LaserSetup | None, int]:
+             dance: bool = False, sweep: str | None = None, bpm: float | None = None,
+             allowed: frozenset[int] = ALL_PATTERNS) -> tuple[LaserSetup | None, int]:
         """(animated shape or None for the still set-up, sideways aim offset)."""
         dt = min(_MAX_DT, max(0.0, dt))
         position = self.clock.step(features is not None and features.beat, dt, bpm)
@@ -160,9 +171,10 @@ class LaserShow:
             self._shape_from = self._sweep_from = None
             return None, 0
         style = STYLES.get(mode, STYLES["auto"])
-        return self._shape(position, style, setup, dance), self._aim(position, style, sweep)
+        return self._shape(position, style, setup, dance, allowed), self._aim(position, style, sweep)
 
-    def _shape(self, position: float, style: ShowStyle, setup: LaserSetup, dance: bool) -> LaserSetup | None:
+    def _shape(self, position: float, style: ShowStyle, setup: LaserSetup, dance: bool,
+               allowed: frozenset[int]) -> LaserSetup | None:
         if not dance:
             self._shape_from = None
             return None
@@ -173,7 +185,7 @@ class LaserShow:
         small = done(style.pulse_beats) % 2 == 1
         return dataclasses.replace(
             setup,
-            pattern=pattern_at(done(style.pattern_beats), setup.pattern),
+            pattern=pattern_at(done(style.pattern_beats), setup.pattern, allowed),
             colour=colour_at(done(style.colour_beats), setup.colour),
             size=round(setup.size + (SIZE_SMALLEST - setup.size) * PULSE_DEPTH) if small else setup.size,
             rotation=_glide(setup.rotation, beat, style.rotate_beats),

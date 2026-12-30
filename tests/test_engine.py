@@ -94,6 +94,7 @@ def test_engine_audio_never_touches_laser(tmp_path):
 
 def test_engine_dance_moves_the_shape_but_not_the_aim(tmp_path):
     eng, control, buf, _ = make(tmp_path, feats=LOUD)
+    eng.patterns.mark(0, True)
     control.set_laser(True)
     control.set_dance(True)
     seen = set()

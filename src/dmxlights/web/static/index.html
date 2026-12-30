@@ -75,6 +75,10 @@
   .meter div { width:34px; background:var(--accent); min-height:2px; border-radius:3px 3px 0 0; }
   .meterNames { display:flex; gap:8px; } .meterNames span { width:34px; text-align:center; font-size:12px; color:var(--dim); }
   @media (max-width:600px) { .desk { position:static; } .desk button { flex:1; } main { padding:12px; } section { padding:14px; } }
+  #patGrid { display:grid; gap:5px; grid-template-columns:repeat(auto-fill, minmax(44px, 1fr)); margin:12px 0; }
+  #patGrid button { padding:0; min-height:38px; font-size:14px; }
+  #patGrid .ok { border-color:var(--ok); color:var(--ok); } #patGrid .no { border-color:var(--danger); color:var(--danger); text-decoration:line-through; }
+  #patGrid .now { background:var(--text); color:#000; border-color:var(--text); }
   #beatDot { width:44px; height:44px; border-radius:50%; background:var(--warn); opacity:.12; margin-bottom:22px; }
   #track { font-size:17px; font-weight:600; overflow-wrap:anywhere; }
   #fire { touch-action:none; user-select:none; font-weight:700; min-height:64px; width:100%; }
@@ -131,6 +135,7 @@
           <label>Laser beam <select id="sweep" title="Swings the beam sideways around your set-up aim point. Keep that aim above head height."><option value="">Still</option><option value="sweep">Sweep</option><option value="fan">Fan</option></select></label>
           <label><input type="checkbox" id="dance"> Laser dance</label>
         </div>
+        <div id="danceNote" class="warn" hidden>No laser patterns have been checked, so the dance only pulses the set-up shape. Check them under Set-up.</div>
       </section>
       <section>
         <h2>Strobe</h2>
@@ -200,6 +205,21 @@
         <div id="laserMsg" class="warn" role="alert"></div>
       </section>
     </div>
+    <section>
+      <h2>Laser pattern check</h2>
+      <p class="muted">Laser dance only uses patterns you pass here. Aim at a safe wall with nobody in front, keep a hand on the laser's power switch, turn the Laser switch on, then press Start. Each pattern turns and flips. Watch it for about 15 seconds.</p>
+      <p class="muted"><b>Safe</b> means the whole moving shape stays above head height. Check again if you aim lower, move the laser or make the shape bigger.</p>
+      <div class="row">
+        <button id="patStart">Start</button>
+        <button id="patOk" disabled>Safe, use it</button>
+        <button id="patBad" disabled>Never use</button>
+        <button id="patSkip" disabled>Skip</button>
+        <span id="patText"></span>
+      </div>
+      <div id="patGrid"></div>
+      <div class="row"><button id="patClear">Clear all checks</button></div>
+      <div id="patMsg" class="warn" role="alert"></div>
+    </section>
   </div>
 
   <div class="view" data-view="tools" hidden>
@@ -287,6 +307,8 @@ function render(seq) {
     $("fire").textContent = s.strobe_enabled && s.strobe_wait > 0 ? "resting " + Math.ceil(s.strobe_wait) + "s" : "HOLD TO STROBE";
   }
   $("dance").checked = s.dance;
+  $("danceNote").hidden = !s.dance || s.patterns.ok.length > 0;
+  renderPatterns(s);
   $("sweep").value = s.sweep || "";
   document.querySelectorAll(".light").forEach((b) => {
     const off = s[b.dataset.list].includes(b.dataset.light);
@@ -398,6 +420,41 @@ function buildExplorer() {
     const send = throttle((v) => api("/api/explorer", {fixture: f.name, channel: ch, value: +v}).catch(() => {}), 80);
     r.oninput = () => send(r.value); l.append(r); box.append(l);
   });
+}
+
+// -- laser pattern check ----------------------------------------------------
+function patternCall(path, body) {
+  return post(path, body).then(() => { $("patMsg").textContent = ""; return refresh(); })
+    .catch((e) => { $("patMsg").textContent = e.message; });
+}
+const checkPattern = (pattern) => patternCall("/api/patterns/check", {pattern});
+
+function nextUnchecked(from) {  // the next one not judged yet, or null when all are done
+  const { count, ok, bad } = state.patterns, done = new Set([...ok, ...bad]);
+  for (let i = 1; i <= count; i++) { const p = (from + i + count) % count; if (!done.has(p) && p !== from) return p; }
+  return null;
+}
+
+function markPattern(ok) {
+  const pattern = state.checking; if (pattern === null) return;
+  const next = nextUnchecked(pattern);
+  post("/api/patterns/mark", {pattern, ok}).then(() => checkPattern(next))
+    .catch((e) => { $("patMsg").textContent = e.message; });
+}
+
+function renderPatterns(s) {
+  const { count, ok, bad } = s.patterns, grid = $("patGrid"), on = s.checking !== null;
+  if (!grid.children.length) for (let i = 0; i < count; i++) {
+    const b = el("button", "", String(i + 1)); b.onclick = () => checkPattern(i); grid.append(b);
+  }
+  [...grid.children].forEach((b, i) => {
+    b.className = i === s.checking ? "now" : ok.includes(i) ? "ok" : bad.includes(i) ? "no" : "";
+    b.title = ok.includes(i) ? "Safe" : bad.includes(i) ? "Never used" : "Not checked";
+  });
+  const left = count - ok.length - bad.length;
+  $("patStart").textContent = on ? "Stop" : "Start"; $("patStart").disabled = !on && !left;
+  for (const id of ["patOk", "patBad", "patSkip"]) $(id).disabled = !on;
+  $("patText").textContent = (on ? "Showing " + (s.checking + 1) + ". " : "") + ok.length + " safe, " + bad.length + " never used, " + left + " left";
 }
 
 async function loadVenueList() {
@@ -679,6 +736,14 @@ $("setupHead").onchange = () => { stopHead(); resetDot(); drawHeadPad(); refresh
 $("venueSave").onclick = saveVenue;
 $("venueName").oninput = () => showSave("");
 $("venueLoad").onclick = loadSelectedVenue;
+$("patStart").onclick = () => state.checking === null ? checkPattern(nextUnchecked(-1)) : checkPattern(null);
+$("patSkip").onclick = () => checkPattern(nextUnchecked(state.checking));
+$("patOk").onclick = () => markPattern(true);
+$("patBad").onclick = () => markPattern(false);
+$("patClear").onclick = () => {
+  if (confirm("Clear every pattern check? Laser dance will only pulse the set-up shape until you check them again."))
+    patternCall("/api/patterns/clear", {});
+};
 
 // The audio bars have their own fast feed: about 25 looks a second, never two at once.
 let beatsSeen = null, beatGlow = 0;

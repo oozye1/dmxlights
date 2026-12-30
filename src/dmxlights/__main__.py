@@ -45,6 +45,7 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
     from .engine import Engine
     from .looks import LookEngine
     from .patch import default_patch
+    from .patterns import PatternMarks
     from .preview import preview
     from .sender import FrameBuffer, frame_for_wire, sender_main
     from .simulator import find_laser
@@ -61,6 +62,7 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
     audio = AudioMonitor(lambda: LoopbackSource(choice.selected))
     choice.on_change = audio.switch
     engine = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(), buf)
+    engine.patterns = PatternMarks(data_dir / "laser_patterns.json")
 
     stop_proc = multiprocessing.Event()
     sim_log = str(data_dir / "laser_sim.csv") if simulate else None
@@ -103,7 +105,8 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
         return {"audio": None if f is None else [f.bass, f.mid, f.high], "beats": engine.beats,
                 "lights": preview(patch, frame_for_wire(buf, time.monotonic(), patch.channels_used))}
 
-    app = create_app(control, store, patch, data_dir / "venues", status, audio=choice, monitor=monitor, levels=levels)
+    app = create_app(control, store, patch, data_dir / "venues", status, audio=choice, monitor=monitor, levels=levels,
+                     patterns=engine.patterns)
     sender.start()
     audio.start()
     thread = threading.Thread(target=engine.run, args=(stop,), name="engine", daemon=True)
