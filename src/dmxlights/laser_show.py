@@ -56,13 +56,13 @@ STYLES = {
 }
 
 
-def pattern_at(change: int, first: int, allowed: frozenset[int] = ALL_PATTERNS) -> int:
-    """The pattern after `change` changes, starting from the set-up one. Only `allowed` patterns are
-    used, each once before any comes back; with none allowed it stays on the set-up pattern."""
-    start = slot_of(first)
-    order = [s for s in ((start + n * _PATTERN_STRIDE) % PATTERN_COUNT for n in range(PATTERN_COUNT)) if s in allowed]
-    slot = order[change % len(order)] if order else start
-    return first if slot == start else slot * 5 + 2
+def next_pattern(slot: int, choice: frozenset[int]) -> int:
+    """The pattern after this one. Going on through the same `choice` shows each one before any comes back."""
+    for n in range(1, PATTERN_COUNT + 1):
+        after = (slot + n * _PATTERN_STRIDE) % PATTERN_COUNT
+        if after in choice:
+            return after
+    return slot
 
 
 def check_shape(setup: LaserSetup, slot: int, seconds: float) -> LaserSetup:
@@ -91,7 +91,9 @@ class LaserShow:
         self._quiet_for = 0.0
         self._position = 0.0
         self._dancing = False
-        self._patterns = self._colours = self._blade = 0  # changes made so far
+        self._slot: int | None = None  # the pattern showing now
+        self._section = "groove"
+        self._colours = self._blade = 0  # changes made so far
         self._turn = {"rotation": 0.0, "h_flip": 0.0, "v_flip": 0.0}  # there-and-backs made so far
         self._swing = 0.0  # full sweeps made so far
         self._sweep: str | None = None
@@ -99,8 +101,11 @@ class LaserShow:
     def step(self, features: AudioFeatures | None, dt: float, mode: str, setup: LaserSetup,
              dance: bool = False, sweep: str | None = None, bpm: float | None = None,
              allowed: frozenset[int] = ALL_PATTERNS, music: Music | None = None,
-             pulse: float | None = None) -> tuple[LaserSetup | None, int]:
-        """(animated shape or None for the still set-up, sideways aim offset)."""
+             pulse: float | None = None, suited: frozenset[int] | None = None,
+             change: bool = False) -> tuple[LaserSetup | None, int]:
+        """(animated shape or None for the still set-up, sideways aim offset). `allowed`: patterns that may be
+        shown at all; `suited`: the ones among them that fit the music now;
+        `change`: the DJ just picked those, so go to one at once."""
         dt = min(_MAX_DT, max(0.0, dt))
         music = music or self._own.step(features, dt, bpm)
         beats, self._position = min(1.0, max(0.0, music.position - self._position)), music.position
@@ -114,22 +119,28 @@ class LaserShow:
             self._dancing, self._sweep = False, None
             return None, 0
         style = STYLES["calm"] if mode == "calm" else STYLES[music.section]
-        return self._shape(music, beats, style, setup, dance, allowed, pulse), self._aim(music, beats, style, sweep)
+        return self._shape(music, beats, style, setup, dance, allowed, pulse,
+                           allowed & suited if suited is not None else allowed, change), self._aim(music, beats, style, sweep)
 
     def _shape(self, music: Music, beats: float, style: ShowStyle, setup: LaserSetup, dance: bool,
-               allowed: frozenset[int], pulse: float | None) -> LaserSetup | None:
+               allowed: frozenset[int], pulse: float | None, suited: frozenset[int],
+               change: bool) -> LaserSetup | None:
         if not dance:
             self._dancing = False
             return None
         if not self._dancing:
-            self._dancing, self._patterns, self._colours = True, 0, 0
+            self._dancing, self._slot, self._colours = True, slot_of(setup.pattern), 0
             self._turn = dict.fromkeys(self._turn, 0.0)
         elif music.drop and style.pattern_beats:  # a new look lands with the drop
-            self._patterns += 1
+            self._slot = next_pattern(self._slot, suited)
             self._colours += 1
         else:
-            self._patterns += music.every(style.pattern_beats)
+            if change or music.every(style.pattern_beats) or (music.section == "breakdown" != self._section):
+                self._slot = next_pattern(self._slot, suited)
             self._colours += music.every(style.colour_beats)
+        self._section = music.section
+        if allowed and self._slot not in allowed:  # not passed, or rejected just now
+            self._slot = next_pattern(self._slot, suited or allowed)
         for ch, every in (("rotation", style.rotate_beats), ("h_flip", style.h_flip_beats), ("v_flip", style.v_flip_beats)):
             self._turn[ch] += beats / every if every else 0.0
         small = style.small * (1.0 - music.build)
@@ -139,7 +150,7 @@ class LaserShow:
             small = max(small, PULSE_DEPTH)
         return dataclasses.replace(
             setup,
-            pattern=pattern_at(self._patterns, setup.pattern, allowed),
+            pattern=setup.pattern if self._slot == slot_of(setup.pattern) else self._slot * 5 + 2,
             colour=colour_at(self._colours, setup.colour),
             size=round(setup.size + (SIZE_SMALLEST - setup.size) * small),
             **{ch: _glide(getattr(setup, ch), turns, 1) for ch, turns in self._turn.items()},

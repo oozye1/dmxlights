@@ -123,6 +123,33 @@ class BeatClock:
             self._off_beat = 0
 
 
+class MoodFinder:
+    """Chilled, normal or big: the last few seconds' loudness against the last minute's."""
+
+    CHUNK, RECENT, MEMORY = 0.5, 8, 120  # seconds; chunks (4 s); chunks (one minute)
+    CHILLED, BIG = 0.75, 1.12
+
+    def __init__(self):
+        self._chunks: deque[float] = deque(maxlen=self.MEMORY)
+        self._sum = self._n = self._time = 0.0
+        self.mood = "normal"
+
+    def step(self, f: AudioFeatures | None, dt: float) -> str:
+        if f is None:
+            self.__init__()
+            return self.mood
+        self._sum, self._n, self._time = self._sum + f.energy / (f.gain or 1.0), self._n + 1, self._time + dt
+        if self._time >= self.CHUNK:
+            self._chunks.append(self._sum / self._n)
+            self._sum = self._n = self._time = 0.0
+            if len(self._chunks) >= 3 * self.RECENT:
+                recent = list(self._chunks)[-self.RECENT:]
+                usual = sorted(self._chunks)[len(self._chunks) // 2]
+                ratio = sum(recent) / len(recent) / usual if usual > 0 else 1.0
+                self.mood = "chilled" if ratio < self.CHILLED else "big" if ratio > self.BIG else "normal"
+        return self.mood
+
+
 class SectionFinder:
     """Breakdown, build-up and drop, from how the bass and the rest compare with the last minute."""
 

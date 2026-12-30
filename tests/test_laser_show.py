@@ -4,8 +4,9 @@ import pytest
 
 from dmxlights import stage
 from dmxlights.audio import AudioFeatures
-from dmxlights.laser_show import PATTERN_COUNT, SWEEP_SPAN, LaserShow, colour_at, pattern_at
+from dmxlights.laser_show import PATTERN_COUNT, SWEEP_SPAN, LaserShow, colour_at, next_pattern
 from dmxlights.music import BeatClock
+from dmxlights.patterns import slot_of
 from dmxlights.venue import LaserSetup
 
 DT = 1 / 30
@@ -75,9 +76,10 @@ def test_clock_gets_back_in_step_after_a_jump():
 # -- pattern and colour order ----------------------------------------------------
 @pytest.mark.parametrize("first", [0, 47, 235, 255])
 def test_every_pattern_is_shown_before_any_repeats(first):
-    slots = [min(50, pattern_at(n, first) // 5) for n in range(PATTERN_COUNT)]
-    assert len(set(slots)) == PATTERN_COUNT and pattern_at(0, first) == first
-    assert all(0 <= pattern_at(n, first) <= 255 for n in range(200))
+    slots = [slot_of(first)]
+    while len(slots) < PATTERN_COUNT:
+        slots.append(next_pattern(slots[-1], frozenset(range(PATTERN_COUNT))))
+    assert set(slots) == set(range(PATTERN_COUNT))
 
 
 def test_colour_always_changes():

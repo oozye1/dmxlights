@@ -9,6 +9,7 @@ import json
 import threading
 from pathlib import Path
 
+MOODS = ("chilled", "normal", "big")
 PATTERN_COUNT = 51  # over 0-255, so five values each
 
 
@@ -20,33 +21,36 @@ class PatternMarks:
     def __init__(self, path: Path | None = None):
         self._path = Path(path) if path else None
         self._lock = threading.Lock()
-        self._marks = self._load()
+        self._marks = self._load()  # pattern: its mood if passed, False if rejected
 
-    def _load(self) -> dict[int, bool]:
+    def _load(self) -> dict[int, str | bool]:
         if self._path is None:
             return {}
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
-            return {int(k): v for k, v in raw.items() if isinstance(v, bool) and 0 <= int(k) < PATTERN_COUNT}
-        except (OSError, ValueError, AttributeError):
+            raw = {int(k): "normal" if v is True else v for k, v in raw.items()}  # True: passed before there were moods
+            return {k: v for k, v in raw.items() if (v is False or v in MOODS) and 0 <= k < PATTERN_COUNT}
+        except (OSError, ValueError, AttributeError, TypeError):
             return {}
 
-    def mark(self, slot: int, ok: bool | None) -> None:
-        """True: safe to use. False: never use. None: not checked."""
+    def mark(self, slot: int, ok: bool | None, mood: str = "normal") -> None:
+        """True: safe to use, for this mood. False: never use. None: not checked."""
+        if mood not in MOODS:
+            raise ValueError(f"mood must be one of {MOODS}")
         if not 0 <= slot < PATTERN_COUNT:
             raise ValueError(f"pattern must be 0-{PATTERN_COUNT - 1}")
         with self._lock:
             marks = dict(self._marks)
             marks.pop(slot, None)
             if ok is not None:
-                marks[slot] = bool(ok)
+                marks[slot] = mood if ok else False
             self._save(marks)
 
     def clear(self) -> None:
         with self._lock:
             self._save({})
 
-    def _save(self, marks: dict[int, bool]) -> None:
+    def _save(self, marks: dict[int, str | bool]) -> None:
         if ok_removed := {s for s, ok in self._marks.items() if ok and not marks.get(s)}:
             self._marks = {s: ok for s, ok in self._marks.items() if s not in ok_removed}  # stops now, even if the disk fails
         if self._path is not None:
@@ -55,6 +59,18 @@ class PatternMarks:
             tmp.write_text(json.dumps({str(k): marks[k] for k in sorted(marks)}), encoding="utf-8")
             tmp.replace(self._path)
         self._marks = marks
+
+    def moods(self) -> dict[int, str]:
+        with self._lock:
+            return {s: m for s, m in self._marks.items() if m}
+
+    def suited(self, mood: str) -> frozenset[int]:
+        """The passed patterns for this mood; without any, the normal ones; without those, all that passed."""
+        moods = self.moods()
+        for want in (mood, "normal"):
+            if found := frozenset(s for s, m in moods.items() if m == want):
+                return found
+        return frozenset(moods)
 
     @property
     def ok(self) -> frozenset[int]:

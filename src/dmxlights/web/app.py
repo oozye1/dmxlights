@@ -105,6 +105,7 @@ class CheckBody(BaseModel):
 class MarkBody(BaseModel):
     pattern: int
     ok: bool | None = None
+    mood: str = "normal"
 
 
 class NameBody(BaseModel):
@@ -182,7 +183,7 @@ def create_app(
             "bands": band_choice.get(),
             "band_colours": band_choice.colours(),
             "coloured": band_choice.coloured,
-            "patterns": {"count": PATTERN_COUNT, "ok": sorted(marks.ok), "bad": sorted(marks.bad)},
+            "patterns": {"count": PATTERN_COUNT, "ok": sorted(marks.ok), "bad": sorted(marks.bad), "moods": marks.moods()},
             "fixtures": [
                 {"name": f.name, "kind": f.profile.kind, "address": f.address, "channels": list(f.profile.channels)}
                 for f in patch.fixtures
@@ -253,6 +254,14 @@ def create_app(
         band_choice.set_coloured(body.on)
         return {"coloured": band_choice.coloured}
 
+    @app.post("/api/mood")
+    def mood(body: SweepBody) -> dict:
+        try:
+            control.set_mood(body.mode)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
+        return control.snapshot()
+
     @app.post("/api/drops")
     def drops(body: OnBody) -> dict:
         control.set_drops(body.on)
@@ -310,7 +319,7 @@ def create_app(
         if body.ok and control.snapshot()["checking"] != body.pattern:
             raise HTTPException(409, "a pattern can only be passed while it is showing")
         try:
-            marks.mark(body.pattern, body.ok)
+            marks.mark(body.pattern, body.ok, body.mood)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
         except OSError as e:

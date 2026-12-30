@@ -6,6 +6,8 @@ from __future__ import annotations
 
 import threading
 
+from .patterns import MOODS
+
 MODES = ("auto", "calm")
 BUILTIN = {"head": ("random", "voice"), "laser": ("auto", "sound")}
 SWEEPS = ("sweep", "fan")
@@ -27,6 +29,7 @@ class ControlState:
         self._strobe = False
         self._strobe_from: float | None = None  # start of the burst now running
         self._strobe_ready = float("-inf")  # when the next burst may start
+        self._mood: str | None = None  # laser patterns picked by hand; None = by the music. Never saved
         self._drops = False  # follow breakdowns, build-ups and drops: off at every start, never saved
         self._dance = False  # laser dance: off at every start, never saved
         self._sweep: str | None = None  # laser aim effect: off at every start, never saved
@@ -189,6 +192,17 @@ class ControlState:
             return None if self._check is None else (self._check[0], max(0.0, now - self._check[1]))
 
     @property
+    def mood(self) -> str | None:
+        with self._lock:
+            return self._mood
+
+    def set_mood(self, mood: str | None) -> None:
+        if mood is not None and mood not in MOODS:
+            raise ValueError(f"mood must be one of {MOODS}")
+        with self._lock:
+            self._mood = mood  # never touches the laser switch
+
+    @property
     def drops(self) -> bool:
         with self._lock:
             return self._drops
@@ -275,6 +289,7 @@ class ControlState:
                 "strobe_enabled": self._strobe,
                 "dance": self._dance,
                 "drops": self._drops,
+                "mood": self._mood,
                 "sweep": self._sweep,
                 "checking": None if self._check is None else self._check[0],
                 "off": sorted(self._off),

@@ -145,6 +145,7 @@
           <label>Laser beam <select id="sweep" title="Swings the beam sideways around your set-up aim point. Keep that aim above head height."><option value="">Still</option><option value="sweep">Sweep</option><option value="fan">Fan</option></select></label>
           <label><input type="checkbox" id="dance"> Laser dance</label>
         </div>
+        <div class="row" id="moods"><span>Laser patterns</span><button data-pick="">Auto</button><button data-pick="chilled">Chilled</button><button data-pick="normal">Normal</button><button data-pick="big">Big</button></div>
         <div class="row"><label><input type="checkbox" id="drops"> Follow build-ups and drops</label></div>
         <div id="danceNote" class="warn" hidden>No laser patterns have been checked, so the dance only pulses the set-up shape. Check them under Set-up.</div>
       </section>
@@ -224,9 +225,12 @@
       <h2>Laser pattern check</h2>
       <p class="muted">Laser dance only uses patterns you pass here. Aim at a safe wall with nobody in front, keep a hand on the laser's power switch, turn the Laser switch on, then press Start. Each pattern turns and flips. Watch it for about 15 seconds.</p>
       <p class="muted"><b>Safe</b> means the whole moving shape stays above head height. Check again if you aim lower, move the laser or make the shape bigger.</p>
+      <p class="muted"><b>Chilled</b> is for quiet parts and breakdowns, <b>Normal</b> for most of the night, <b>Big</b> for the loudest parts and drops. To change one, press its number and tag it again.</p>
       <div class="row">
         <button id="patStart">Start</button>
-        <button id="patOk" disabled>Safe, use it</button>
+        <button data-mood="chilled" disabled>Safe: Chilled</button>
+        <button data-mood="normal" disabled>Safe: Normal</button>
+        <button data-mood="big" disabled>Safe: Big</button>
         <button id="patBad" disabled>Never use</button>
         <button id="patSkip" disabled>Skip</button>
         <span id="patText"></span>
@@ -335,6 +339,7 @@ function render(seq) {
     c.disabled = !s.coloured;
   });
   for (const [bar, band] of [["mBass", "bass"], ["mMid", "mid"], ["mHigh", "high"]]) $(bar).style.background = s.coloured ? s.band_colours[band] : "";
+  document.querySelectorAll("[data-pick]").forEach((b) => b.classList.toggle("active", b.dataset.pick === (s.mood || "")));
   $("dance").checked = s.dance; $("drops").checked = s.drops;
   document.querySelectorAll("[data-band]").forEach((b) => {
     const on = (s.bands[b.dataset.follows] || []).includes(b.dataset.band);
@@ -483,26 +488,27 @@ function nextUnchecked(from) {  // the next one not judged yet, or null when all
   return null;
 }
 
-function markPattern(ok) {
+function markPattern(ok, mood) {
   const pattern = state.checking; if (pattern === null) return;
   const next = nextUnchecked(pattern);
-  post("/api/patterns/mark", {pattern, ok}).then(() => checkPattern(next))
+  post("/api/patterns/mark", {pattern, ok, mood}).then(() => checkPattern(next))
     .catch((e) => { $("patMsg").textContent = e.message; });
 }
 
 function renderPatterns(s) {
-  const { count, ok, bad } = s.patterns, grid = $("patGrid"), on = s.checking !== null;
+  const { count, ok, bad, moods } = s.patterns, grid = $("patGrid"), on = s.checking !== null;
   if (!grid.children.length) for (let i = 0; i < count; i++) {
     const b = el("button", "", String(i + 1)); b.onclick = () => checkPattern(i); grid.append(b);
   }
   [...grid.children].forEach((b, i) => {
     b.className = i === s.checking ? "now" : ok.includes(i) ? "ok" : bad.includes(i) ? "no" : "";
-    b.title = ok.includes(i) ? "Safe" : bad.includes(i) ? "Never used" : "Not checked";
+    b.textContent = (i + 1) + (moods[i] ? " " + moods[i][0].toUpperCase() : "");
+    b.title = moods[i] ? "Safe: " + moods[i] : bad.includes(i) ? "Never used" : "Not checked";
   });
   const left = count - ok.length - bad.length;
   $("patStart").textContent = on ? "Stop" : "Start"; $("patStart").disabled = !on && !left;
-  for (const id of ["patOk", "patBad", "patSkip"]) $(id).disabled = !on;
-  $("patText").textContent = (on ? "Showing " + (s.checking + 1) + ". " : "") + ok.length + " safe, " + bad.length + " never used, " + left + " left";
+  for (const b of [$("patBad"), $("patSkip"), ...document.querySelectorAll("[data-mood]")]) b.disabled = !on;
+  $("patText").textContent = (on ? "Showing " + (s.checking + 1) + ". " : "") + ["chilled", "normal", "big"].map((m) => Object.values(moods).filter((x) => x === m).length + " " + m).join(", ") + ", " + bad.length + " never used, " + left + " left";
 }
 
 async function loadVenueList() {
@@ -777,6 +783,7 @@ document.querySelectorAll("[data-colour]").forEach((c) => {
     .then(() => { $("lightsMsg").textContent = ""; }).catch((e) => { $("lightsMsg").textContent = e.message; }), 120);
   c.oninput = () => send(c.value); c.onchange = () => { send(c.value); c.blur(); };
 });
+document.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => post("/api/mood", {mode: b.dataset.pick || null}).then(refresh));
 $("drops").onchange = () => post("/api/drops", {on: $("drops").checked}).then(refresh);
 $("dance").onchange = () => post("/api/dance", {on: $("dance").checked}).then(refresh);
 $("audioDevice").onchange = chooseAudioDevice;
@@ -793,7 +800,7 @@ $("venueName").oninput = () => showSave("");
 $("venueLoad").onclick = loadSelectedVenue;
 $("patStart").onclick = () => state.checking === null ? checkPattern(nextUnchecked(-1)) : checkPattern(null);
 $("patSkip").onclick = () => checkPattern(nextUnchecked(state.checking));
-$("patOk").onclick = () => markPattern(true);
+document.querySelectorAll("[data-mood]").forEach((b) => b.onclick = () => markPattern(true, b.dataset.mood));
 $("patBad").onclick = () => markPattern(false);
 $("patClear").onclick = () => {
   if (confirm("Clear every pattern check? Laser dance will only pulse the set-up shape until you check them again."))

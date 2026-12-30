@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from dmxlights.audio import AudioFeatures
 from dmxlights.control import ControlState
 from dmxlights.engine import Engine
-from dmxlights.laser_show import pattern_at
+from dmxlights.laser_show import LaserShow, next_pattern
 from dmxlights.looks import LookEngine
 from dmxlights.patch import default_patch
 from dmxlights.patterns import PATTERN_COUNT, PatternMarks, slot_of
@@ -71,9 +71,11 @@ def test_a_rejected_pattern_stops_even_if_it_cannot_be_saved(tmp_path, monkeypat
 
 def test_playlist_uses_only_passed_patterns():
     allowed = frozenset({1, 9, 30})
-    seen = [slot_of(pattern_at(n, 47, allowed)) for n in range(9)]
-    assert set(seen[:3]) == allowed and seen[:3] == seen[3:6]  # set-up pattern 9 comes first
-    assert pattern_at(0, 47, allowed) == 47 and pattern_at(5, 47, frozenset()) == 47
+    seen = [9]
+    for _ in range(8):
+        seen.append(next_pattern(seen[-1], allowed))
+    assert set(seen[:3]) == allowed and seen[:3] == seen[3:6]
+    assert next_pattern(9, frozenset()) == 9 and next_pattern(9, frozenset({9})) == 9
 
 
 def test_dance_with_nothing_passed_never_moves_the_beams(rig):
@@ -131,8 +133,91 @@ def test_api(tmp_path):
     assert post("patterns/mark", pattern=4, ok=True) == 409  # not the one on the wall
     assert post("patterns/mark", pattern=3, ok=True) == 200 and post("patterns/mark", pattern=4, ok=False) == 200
     s = c.get("/api/state").json()
-    assert s["patterns"] == {"count": 51, "ok": [3], "bad": [4]} and s["checking"] == 3
+    assert s["patterns"] == {"count": 51, "ok": [3], "bad": [4], "moods": {"3": "normal"}} and s["checking"] == 3
     assert post("venues/load", name="club") == 200
     s = c.get("/api/state").json()
     assert s["laser_on"] is False and s["checking"] is None  # a venue change never moves a live beam
     assert post("patterns/clear") == 200 and marks.ok == marks.bad == frozenset()
+
+
+# -- chilled, normal, big --------------------------------------------------------
+def test_moods_are_saved_and_older_files_count_as_normal(tmp_path):
+    p = tmp_path / "p.json"
+    m = PatternMarks(p)
+    m.mark(1, True, "chilled"), m.mark(2, True, "big"), m.mark(3, False)
+    assert PatternMarks(p).moods() == {1: "chilled", 2: "big"} and PatternMarks(p).bad == {3}
+    p.write_text('{"5": true, "6": false, "7": "huge", "8": ["big"]}')
+    old = PatternMarks(p)
+    assert old.moods() == {5: "normal"} and old.bad == {6}
+    with pytest.raises(ValueError):
+        m.mark(1, True, "huge")
+
+
+def test_a_mood_without_patterns_borrows_from_the_others(tmp_path):
+    m = PatternMarks()
+    assert m.suited("big") == frozenset()
+    m.mark(1, True, "chilled")
+    assert m.suited("big") == {1}
+    m.mark(2, True, "normal")
+    assert m.suited("big") == {2} and m.suited("chilled") == {1}
+
+
+def test_loudness_picks_the_pattern(rig):
+    eng, control, run = rig
+    for slot, mood in ((1, "chilled"), (2, "chilled"), (20, "normal"), (21, "normal"), (40, "big"), (41, "big")):
+        eng.patterns.mark(slot, True, mood)
+
+    class Loud:
+        level = 0.4
+
+        def latest(self, now):
+            return AudioFeatures(0.3, 0.3, 0.3, self.level, False)
+    eng.audio = ear = Loud()
+    control.set_laser(True), control.set_dance(True)
+    late = lambda frames: {slot_of(f["pattern"]) for f in frames[-300:]}  # noqa: E731
+    assert late(run(40)) <= {20, 21}
+    ear.level = 0.8
+    assert late(run(20, 40)) <= {40, 41}
+    ear.level = 0.1
+    assert late(run(20, 60)) <= {1, 2}
+
+
+def test_drop_and_breakdown_pick_their_own_patterns():
+    from dmxlights.music import Music
+
+    show, all_ok = LaserShow(), frozenset({1, 2, 40, 41, 20})
+    feats = AudioFeatures(0.5, 0.5, 0.5, 0.5, False)
+    step = lambda suited, **kw: slot_of(show.step(feats, DT, "auto", SETUP, dance=True, allowed=all_ok,  # noqa: E731
+                                                  suited=frozenset(suited), music=Music(1.0, 1, 0, **kw))[0].pattern)
+    step({20})
+    assert step({1, 2}, section="breakdown") in (1, 2)
+    held = step({1, 2}, section="breakdown")
+    assert step({20}, section="build") == held  # no change until the drop
+    assert step({40, 41}, section="drop", drop=True) in (40, 41)
+
+
+def test_rejecting_the_showing_pattern_moves_on_at_once(rig):
+    eng, control, run = rig
+    eng.patterns.mark(9, True), eng.patterns.mark(30, True, "big")
+    control.set_laser(True), control.set_dance(True)
+    assert slot_of(run(1)[-1]["pattern"]) == 9
+    eng.patterns.mark(9, False)
+    assert {slot_of(f["pattern"]) for f in run(1, 1.0)} == {30}
+
+
+def test_the_dj_can_pick_the_mood_and_it_changes_at_once(rig, tmp_path):
+    eng, control, run = rig
+    eng.patterns.mark(9, True, "normal"), eng.patterns.mark(1, True, "chilled"), eng.patterns.mark(40, True, "big")
+    c = TestClient(create_app(control, VenueStore(tmp_path / "w.json"), default_patch(), tmp_path, dict), base_url="http://127.0.0.1")
+    pick = lambda m: c.post("/api/mood", json={"mode": m}).status_code  # noqa: E731
+    assert pick("big") == 200 and control.laser_on is False and pick("huge") == 400
+    pick(None)
+    control.set_laser(True), control.set_dance(True)
+    now = lambda start: slot_of(run(0.1, start)[-1]["pattern"])  # noqa: E731
+    assert now(0) == 9
+    pick("big")
+    assert now(1) == 40
+    pick("chilled")
+    assert now(2) == 1 and {slot_of(f["pattern"]) for f in run(30, 3)} == {1}  # stays until changed
+    pick(None)
+    assert 1 not in {slot_of(f["pattern"]) for f in run(30, 33)[-60:]}

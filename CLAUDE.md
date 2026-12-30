@@ -29,7 +29,7 @@ Home-built sound-to-light DMX controller for a DJ. Python 3.13, Windows. The goa
 
 ## Safety rules: never weaken these
 - Laser is OFF at start, reconnect, exit, blackout, and when the page is lost for 5 s. Only the Laser switch arms it. Aim height capped, sweep limited, size never larger than set-up. Loading a venue switches the laser off.
-- Laser dance only uses, turns and flips patterns a person passed in the pattern check (`patterns.py`, saved in `data/laser_patterns.json`; missing file = none passed). `stage.py` enforces it.
+- Laser dance only uses, turns and flips patterns a person passed in the pattern check (`patterns.py`, saved in `data/laser_patterns.json`; missing file = none passed). `stage.py` enforces it. Each passed pattern is tagged chilled, normal or big; the tag decides when it is used (section if drops are followed, otherwise loudness).
 - **Never enable real laser output during development or testing; use `--simulate`.** No automatic audience scanning, no arbitrary beam positioning, no bypassing the laser's interlocks. Software stops supplement hardware safety, they don't replace it.
 - Strobe is manual only: master "Strobe allowed" (off at start) plus a hold button, 3 s max, 5 s rest, 3.5 Hz (keep under 4 flashes per second). Music never triggers strobe.
 - Blackout (Space bar) kills everything including test flashes and strobe.
