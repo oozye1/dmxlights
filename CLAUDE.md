@@ -24,7 +24,7 @@ Home-built sound-to-light DMX controller for a DJ. Python 3.13, Windows. The goa
 - `phone.py` + `phone.html`: phone remote, a separate web app on port 8766, off at start, new PIN each time. It has no laser-on or strobe route and never counts as the control page. Keep it that way.
 - The engine thread must never wait for a disk: settings are read without the save lock, scans load on `follower-disk`.
 - `os2l.py`: VirtualDJ connects to us on 127.0.0.1:9996 (its option `os2lDirectIp`) and sends file path, 0-1 position (about 10 a second), play and BPM. With that link the saved analysis runs beats and drops exactly. Without it: VirtualDJ history as a hint, plus listening (finds only about 1 drop in 5).
-- Message format came from another developer's recording (GitHub kernel-machine/KLight issue 108); not yet confirmed against this user's VirtualDJ.
+- Message format came from another developer's recording (GitHub kernel-machine/KLight issue 108); confirmed working with this user's VirtualDJ on 30 Dec 2026. Their settings: `os2l` = yes, `os2lDirectIp` = 127.0.0.1:9996. It did not connect until they had restarted VirtualDJ and then added an `os2l_button "test"` button or pressed an OS2L pad.
 
 ## Patch (DMX addresses)
 | Light | Address | Notes |
