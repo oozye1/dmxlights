@@ -198,7 +198,7 @@ back on**. If it doesn't, STOP using the laser.
 
 | Do this | What should happen | OK? |
 |---|---|---|
-| (L) Close the browser page, leave the black window open | Laser off within about 5 seconds, other lights carry on | [ ] |
+| (L) Close every browser tab showing the page, leave the black window open | Laser off within about 5 seconds, other lights carry on | [ ] |
 | Open http://127.0.0.1:8765 again | Page comes back, laser still off | [ ] |
 | (L) Pull the USB adapter out, wait 10 seconds, put it back | Lights come back by themselves, laser stays off | [ ] |
 | (L) Crash the app on purpose (below) | It restarts by itself, lights come back, laser stays off | [ ] |
@@ -215,6 +215,7 @@ To crash it on purpose, open PowerShell from the Start menu, paste this and pres
 
 | Do this | What should happen | OK? |
 |---|---|---|
+| (L) Cover the page with VirtualDJ full screen, or minimise it, for 10 minutes | Laser should stay on. It may switch off after about 5 minutes, because browsers slow down hidden pages. If so, keep the page visible | [ ] |
 | Stop the music for a minute, then start it | Calm look, page says No sound, then lights follow again | [ ] |
 | Close VirtualDJ mid-track, then open it and play | App keeps running, lights pick the music up again | [ ] |
 | (L) Put the PC to sleep for a minute, then wake it | Lights come back and the laser is off. Write down what they did while it slept: __________ | [ ] |
