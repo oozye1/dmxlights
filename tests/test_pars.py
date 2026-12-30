@@ -62,6 +62,6 @@ def test_pars_punch_on_the_beat_in_the_heads_colours():
 
 @pytest.mark.parametrize("feats,mode", [(BEAT, "calm"), (None, "auto")])
 def test_steady_glow_in_calm_or_without_music(feats, mode):
-    look, engine = ParLook(), LookEngine(seed=1)
+    look, engine = ParLook(), LookEngine()
     out = [look.step(engine.step(feats, DT, mode), feats, DT, mode)["par2"] for _ in range(30)]
     assert {o.dimmer for o in out} == {0.25} and all(o.strobe == 0 for o in out)

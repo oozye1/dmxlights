@@ -75,7 +75,7 @@ The order of the cables doesn't matter. The address on each light does.
 
 ## 4. Start the app
 
-- [ ] Open `DJ Lights REHEARSAL.exe` and give it up to a minute
+- [ ] Open `DJ Lights V2.exe` and give it up to a minute. If it plays up, close it and use `DJ Lights REHEARSAL.exe`, the simpler version
 - [ ] Top of the page says **Adapter connected**
 - [ ] **Laser OFF** shows at the top, and no beam is coming out
 - [ ] Under Tools, the laser's built-in mode is **Off**
@@ -134,6 +134,15 @@ Play music. Give each one a minute, and write down keep, change or bin.
 | All three on all lights | Busy, colours swapping | |
 | No sound picked | Steady glow | |
 | Each sound has its own colour: OFF | Colours change with the beat | |
+| **DROP** button | Everything white and big for eight bars, then back. Laser switch and strobe don't change | |
+| Head movement: **Sweep** | Both heads side by side, left and right | |
+| Head movement: **Fan** | Open and close like a book | |
+| Head movement: **Circle** | Circles, opposite each other | |
+| Head movement: **Cross** | Beams swap sides | |
+| Head movement: **Figure 8** | Mirrored figures of eight | |
+| Head movement: **Nod** | Up and down in turn | |
+| Head movement: **Auto** | A new movement every eight bars, on the bar | |
+| Colours follow the mood: ON | Soft colours in quiet parts, strong ones in loud parts | |
 | Follow build-ups and drops: ON | Dim, building, then everything on. Needs VirtualDJ linked to be reliable | |
 
 **Laser modes (same rules as step 8: safe wall, nobody in front, hand on the switch)**
@@ -202,7 +211,7 @@ back on**. If it doesn't, STOP using the laser.
 | Open http://127.0.0.1:8765 again | Page comes back, laser still off | [ ] |
 | (L) Pull the USB adapter out, wait 10 seconds, put it back | Lights come back by themselves, laser stays off | [ ] |
 | (L) Crash the app on purpose (below) | It restarts by itself, lights come back, laser stays off | [ ] |
-| Crash it during a blackout | It restarts, but **the blackout is forgotten**, so the lights come back on. Laser stays off | [ ] |
+| Crash it during a blackout | It restarts and **stays blacked out**. Press Space to bring the lights back. Laser stays off | [ ] |
 
 To crash it on purpose, open PowerShell from the Start menu, paste this and press Enter:
 
@@ -225,10 +234,10 @@ To crash it on purpose, open PowerShell from the Start menu, paste this and pres
 
 - [ ] Turn off sleep in Windows' power settings, so it can't happen at a gig
 
-**After any crash or restart these go back to normal, so set them again:** laser, blackout, Auto/Calm, Follow build-ups
-and drops, laser dance, laser pattern choice, Strobe allowed, and any light you switched off.
+**After a crash** your live choices come back by themselves. The laser, laser beam movement, Strobe allowed and the phone
+remote always come back off. **After closing and opening the app** everything live starts from normal.
 
-- [ ] Practise it: crash the app and get your set-up back. How long did it take? ______ seconds
+- [ ] Pick Fan and Follow build-ups, crash the app: both are still picked, laser and strobe are off
 
 **Full restarts**
 
@@ -240,6 +249,21 @@ and drops, laser dance, laser pattern choice, Strobe allowed, and any light you 
 
 **If the power trips or a DMX cable comes out at a gig:** switch the laser off in the app before you put it right. The app
 can't tell that the laser lost power or signal, so if its switch is still on, it could fire as soon as it's back.
+
+**Phone remote (Set-up tab)**
+
+- [ ] PC and phone on the same Wi-Fi (your own, not the venue's), or the PC on your phone's hotspot
+- [ ] Switch on. If Windows asks about the firewall, allow **private networks**
+- [ ] Scan the code: the remote opens. If it doesn't, try the other addresses
+- [ ] Blackout, DROP, movement and colours work from the phone
+- [ ] (L) The phone can switch the laser off, and has no button to switch it on
+- [ ] Turn the phone's Wi-Fi off: the show carries on
+
+**Saved shows (needs VirtualDJ linked and a scanned track)**
+
+- [ ] Play a scanned track, press Record, use DROP and the movement buttons, press Stop recording
+- [ ] Play the track again: the lights do the same things in the same places
+- [ ] Change a time in the list, or delete one, and play it again
 
 ## 12. With smoke
 

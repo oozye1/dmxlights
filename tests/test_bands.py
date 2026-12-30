@@ -37,7 +37,7 @@ def rig(tmp_path, audio):
     patch, control, buf = default_patch(), ControlState(), FrameBuffer()
     store = VenueStore(tmp_path / "v.json")
     store.update(VenueConfig("t", MovementWindow(0, 255, 0, 255), {}, LaserSetup(pattern=47, size=20)))
-    eng = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(seed=1), buf)
+    eng = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(), buf)
 
     def run(seconds, start=0.0):
         out = []

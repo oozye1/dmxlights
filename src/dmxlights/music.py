@@ -195,6 +195,9 @@ class SectionFinder:
             self._last_drop, self.section = self._t, "drop"
         return dropped
 
+    def dropped_now(self) -> None:
+        self._last_drop = self._t
+
     def _loud(self) -> float:
         return sorted(self._bass)[int(0.7 * (len(self._bass) - 1))]
 
@@ -241,7 +244,8 @@ class MusicTracker:
         self._t, self._dropped = 0.0, -1e9
 
     def step(self, features: AudioFeatures | None, dt: float, bpm: float | None = None,
-             plan: Plan | None = None) -> Music:
+             plan: Plan | None = None, hit: bool = False) -> Music:
+        """`hit`: the DJ pressed DROP, so this is the drop whatever the music or the plan says."""
         exact = plan is not None and plan.exact
         if exact and plan.bar_beat is not None and plan.period:
             position = self.clock.follow(plan.bar_beat, plan.period, dt)
@@ -259,6 +263,10 @@ class MusicTracker:
             self._finder = SectionFinder()
         else:
             drop, section = self._by_ear(features, dt, plan, position)
+        if hit:
+            drop = True
+            section = self._finder.section = "drop"
+            self._finder.dropped_now()
         if drop:
             self._anchor = round(position)  # a drop lands on beat 1, which is how the bar is found
             self._dropped = self._t

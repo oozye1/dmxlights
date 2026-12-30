@@ -18,6 +18,8 @@ from ..bands import BandChoice
 from ..control import ControlState
 from ..patch import Patch
 from ..patterns import PATTERN_COUNT, PatternMarks
+from ..phone import PhoneRemote
+from ..shows import Desk
 from ..venue import HeadConfig, MovementWindow, VenueError, VenueStore, load_venue, save_venue
 
 DEFAULT_HOST = "127.0.0.1"
@@ -108,6 +110,12 @@ class MarkBody(BaseModel):
     mood: str = "normal"
 
 
+class CueBody(BaseModel):
+    title: str  # the track the page was showing: never edit another one's show
+    index: int
+    at: float | None = None
+
+
 class NameBody(BaseModel):
     name: str
 
@@ -123,6 +131,8 @@ def create_app(
     levels: Callable[[], dict] | None = None,
     patterns: PatternMarks | None = None,
     bands: BandChoice | None = None,
+    desk: Desk | None = None,
+    phone: PhoneRemote | None = None,
 ) -> FastAPI:
     app = FastAPI(title="dmxlights")
     # blocks DNS-rebinding: a website cannot reach this API under its own hostname
@@ -130,7 +140,14 @@ def create_app(
     venues_dir = Path(venues_dir)
     band_choice = bands if bands is not None else BandChoice()
     marks = patterns if patterns is not None else PatternMarks()
+    desk = desk if desk is not None else Desk(control)
     venue_lock = threading.Lock()  # held across every read-modify-write of the active venue
+
+    def press(action: str, value=None) -> bool:
+        try:
+            return desk.press(action, value)
+        except ValueError as e:
+            raise HTTPException(400, str(e)) from None
 
     def fixture_or_404(name: str):
         try:
@@ -183,6 +200,8 @@ def create_app(
             "bands": band_choice.get(),
             "band_colours": band_choice.colours(),
             "coloured": band_choice.coloured,
+            "shows": desk.state(),
+            "phone": phone.state() if phone else {"on": False, "pin": "", "links": []},
             "patterns": {"count": PATTERN_COUNT, "ok": sorted(marks.ok), "bad": sorted(marks.bad), "moods": marks.moods()},
             "fixtures": [
                 {"name": f.name, "kind": f.profile.kind, "address": f.address, "channels": list(f.profile.channels)}
@@ -216,10 +235,7 @@ def create_app(
 
     @app.post("/api/mode")
     def mode(body: ModeBody) -> dict:
-        try:
-            control.set_mode(body.mode)
-        except ValueError as e:
-            raise HTTPException(400, str(e)) from None
+        press("mode", body.mode)
         return control.snapshot()
 
     @app.post("/api/strobe")
@@ -256,11 +272,74 @@ def create_app(
 
     @app.post("/api/mood")
     def mood(body: SweepBody) -> dict:
+        press("mood", body.mode)
+        return control.snapshot()
+
+    @app.post("/api/move")
+    def move(body: SweepBody) -> dict:
+        press("move", body.mode)
+        return control.snapshot()
+
+    @app.post("/api/mood-colours")
+    def mood_colours(body: OnBody) -> dict:
+        press("mood_colours", body.on)
+        return control.snapshot()
+
+    @app.post("/api/drop")
+    def drop() -> dict:
+        if not press("drop"):
+            raise HTTPException(409, "DROP needs Auto, no blackout, and 2 seconds between presses")
+        return {"ok": True}
+
+    # -- saved shows -----------------------------------------------------------
+    @app.post("/api/shows/record")
+    def shows_record(body: OnBody) -> dict:
+        if body.on and desk.place() is None:
+            raise HTTPException(409, "recording needs VirtualDJ linked and a scanned track playing")
+        desk.shows.recording = body.on
+        return desk.state()
+
+    @app.post("/api/shows/play")
+    def shows_play(body: OnBody) -> dict:
+        desk.shows.set_play(body.on)
+        return desk.state()
+
+    def shown_track(title: str) -> str:
+        place = desk.place()
+        if place is None or place.title != title:
+            raise HTTPException(409, "the track has changed")
+        return place.key
+
+    @app.post("/api/shows/cue")
+    def shows_cue(body: CueBody) -> dict:
         try:
-            control.set_mood(body.mode)
+            desk.shows.move_cue(shown_track(body.title), body.index, body.at)
         except ValueError as e:
             raise HTTPException(400, str(e)) from None
-        return control.snapshot()
+        return desk.state()
+
+    @app.post("/api/shows/clear")
+    def shows_clear(body: NameBody) -> dict:
+        desk.shows.clear(shown_track(body.name))
+        return desk.state()
+
+    # -- phone remote ----------------------------------------------------------
+    @app.post("/api/phone")
+    def phone_switch(body: OnBody) -> dict:
+        if phone is None:
+            raise HTTPException(404, "the phone remote is not available")
+        try:
+            phone.start() if body.on else phone.stop()
+        except OSError as e:
+            raise HTTPException(409, str(e)) from None
+        return phone.state()
+
+    @app.get("/api/phone/qr")
+    def phone_qr(index: int = 0) -> Response:
+        svg = phone.qr(index) if phone else None
+        if svg is None:
+            raise HTTPException(404, "the phone remote is off")
+        return Response(svg, media_type="image/svg+xml", headers={"Cache-Control": "no-store"})
 
     @app.post("/api/drops")
     def drops(body: OnBody) -> dict:

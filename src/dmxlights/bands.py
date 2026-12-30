@@ -158,9 +158,11 @@ class BandShow:
                 self._band[name] = top
         return out
 
-    def light(self, intents: Mapping, hits: Mapping[str, float], coloured: bool = True) -> dict:
-        """Positions stay as they are. Brightness, and the colour if wanted, come from each light's bands."""
-        colours = self.choice.colours() if coloured and self.choice.coloured else {}
+    def light(self, intents: Mapping, hits: Mapping[str, float], coloured: bool = True,
+              palette: Mapping[str, str] | None = None) -> dict:
+        """Positions stay as they are. Brightness, and the colour if wanted, come from each light's bands.
+        `palette`: band colours to use instead of the DJ's own."""
+        colours = {} if not coloured else palette or (self.choice.colours() if self.choice.coloured else {})
         out = {}
         for name, i in intents.items():
             if name in hits:

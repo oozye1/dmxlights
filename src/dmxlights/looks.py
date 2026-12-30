@@ -1,14 +1,13 @@
 """LookEngine: turns audio features into head intents.
 
-Auto mode steps through scenes, each with its own colour and movement effect. Positions are
-0-1 inside the venue's movement window, so no effect can leave it.
+Auto mode steps through colour scenes and, more slowly, through movements that are counted in bars and change on
+a bar line. Nothing is random. Positions are 0-1 inside the venue's movement window, so no effect can leave it.
 """
 from __future__ import annotations
 
 import colorsys
 import dataclasses
 import math
-import random
 
 from .audio import AudioFeatures
 from .music import Music, MusicTracker
@@ -19,6 +18,12 @@ CALM_DIMMER = 0.25
 
 SCENES = ("wash", "split", "full", "chase")
 SCENE_BEATS = 8
+
+MOVES = {"sweep": 16, "fan": 8, "circle": 16, "cross": 8, "eight": 16, "nod": 8, "still": 0}  # beats for one round
+AUTO_MOVES = ("sweep", "fan", "circle", "cross", "eight", "nod")
+MOVE_BEATS = 32  # eight bars of one movement before the next
+DROP_MOVE = "cross"
+FASTEST = 8  # beats: a drop doubles the speed, but the motors cannot follow anything quicker than this
 
 # (red, green, blue, white)
 PALETTE = (
@@ -43,11 +48,34 @@ def _approach(pos: float, target: float, limit: float) -> float:
     return pos + math.copysign(limit, target - pos)
 
 
+def pose(move: str, turn: float) -> dict[str, tuple[float, float]]:
+    """Where both heads point, `turn` rounds into a movement."""
+    a = 2 * math.pi * turn
+    s, c = math.sin(a), math.cos(a)
+    if move == "sweep":  # side by side, left and right
+        return {"head1": (0.5 + 0.45 * s, 0.5), "head2": (0.5 + 0.45 * s, 0.5)}
+    if move == "fan":  # opening and closing like a book
+        x = 0.225 * (1 - c)
+        return {"head1": (0.5 - x, 0.5), "head2": (0.5 + x, 0.5)}
+    if move == "circle":  # half a turn apart
+        return {"head1": (0.5 + 0.4 * c, 0.5 + 0.4 * s), "head2": (0.5 - 0.4 * c, 0.5 - 0.4 * s)}
+    if move == "cross":  # the beams swap sides in an X
+        return {"head1": (0.5 + 0.45 * s, 0.5 + 0.35 * s), "head2": (0.5 - 0.45 * s, 0.5 + 0.35 * s)}
+    if move == "eight":  # mirrored figures of eight
+        tilt = 0.5 + 0.35 * math.sin(2 * a)
+        return {"head1": (0.5 + 0.45 * s, tilt), "head2": (0.5 - 0.45 * s, tilt)}
+    if move == "nod":  # apart, up and down in turn
+        return {"head1": (0.3, 0.5 + 0.4 * s), "head2": (0.7, 0.5 - 0.4 * s)}
+    return {"head1": (0.5, 0.5), "head2": (0.5, 0.5)}
+
+
 class LookEngine:
-    def __init__(self, seed: int | None = None):
-        self._rng = random.Random(seed)
+    def __init__(self):
         self._pos = {"head1": (0.5, 0.5), "head2": (0.5, 0.5)}
-        self._aim = (0.5, 0.5)
+        self._move_now = AUTO_MOVES[0]
+        self._auto = 0  # place in AUTO_MOVES
+        self._turn = 0.0  # rounds made of this movement
+        self._position = 0.0  # beats, as last seen
         self._hue = 0.0
         self._scene = 0
         self._own = MusicTracker()  # used only when nobody hands us the shared one
@@ -62,9 +90,11 @@ class LookEngine:
             self._pos[head] = (_clamp(_approach(p, pan, limit)), _clamp(_approach(t, tilt, limit)))
 
     def step(self, features: AudioFeatures | None, dt: float, mode: str,
-             music: Music | None = None) -> dict[str, HeadIntent]:
+             music: Music | None = None, move: str | None = None) -> dict[str, HeadIntent]:
+        """`move`: one of MOVES picked by the DJ; None changes them with the music."""
         dt = max(0.0, dt)
         music = music or self._own.step(features, dt)
+        beats, self._position = min(1.0, max(0.0, music.position - self._position)), music.position
         if features is None or mode == "calm":
             return self._calm(dt)
         energy = _clamp(features.energy)
@@ -77,10 +107,8 @@ class LookEngine:
         scene = SCENES[self._scene]
         if music.ticks or music.drop:
             self._pulse = 1.0
-            self._aim = (self._rng.random(), self._rng.random())
             self._colour += 1
-        self._angle += dt * (1.0 + 3.0 * energy)
-        self._move(self._targets(scene), dt)
+        self._move(self._choreography(music, beats, move), dt)
 
         base = _clamp(max(energy * 1.5, 0.9 if music.section == "drop" else 0.0))
         white = _clamp(features.high)
@@ -106,18 +134,16 @@ class LookEngine:
         r, g, b, w = PALETTE[self._colour % len(PALETTE)]
         return {head: HeadIntent(pan, tilt, dimmer, r, g, b, max(w, 0.5 * up)) for head, (pan, tilt) in self._pos.items()}
 
-    def _targets(self, scene: str) -> dict[str, tuple[float, float]]:
-        pan, tilt = self._aim
-        if scene == "split":  # mirrored
-            return {"head1": (pan, tilt), "head2": (1.0 - pan, tilt)}
-        if scene == "full":  # crossing
-            return {"head1": (pan, tilt), "head2": (1.0 - pan, 1.0 - tilt)}
-        if scene == "chase":  # circles, half a turn apart
-            def circle(a: float) -> tuple[float, float]:
-                return 0.5 + 0.4 * math.cos(a), 0.5 + 0.4 * math.sin(a)
-
-            return {"head1": circle(self._angle), "head2": circle(self._angle + math.pi)}
-        return {"head1": (pan, tilt), "head2": (pan, tilt)}
+    def _choreography(self, music: Music, beats: float, picked: str | None) -> dict[str, tuple[float, float]]:
+        dropping = music.section == "drop"
+        if music.every(MOVE_BEATS) and not music.drop:
+            self._auto = (self._auto + 1) % len(AUTO_MOVES)
+        move = picked or (DROP_MOVE if dropping else AUTO_MOVES[self._auto])
+        if move != self._move_now:
+            self._move_now, self._turn = move, 0.0
+        elif MOVES[move]:
+            self._turn += beats / (max(FASTEST, MOVES[move] / 2) if dropping else MOVES[move])
+        return pose(move, self._turn)
 
     def _paint(self, scene: str, index: int, base: float, white: float):
         """Colour and brightness for one head (index 0 or 1)."""

@@ -89,6 +89,9 @@
   #patGrid .now { background:var(--text); color:#000; border-color:var(--text); }
   #beatDot { width:44px; height:44px; border-radius:50%; background:var(--warn); opacity:.12; margin-bottom:22px; }
   #track { font-size:17px; font-weight:600; overflow-wrap:anywhere; }
+  #drop { font-weight:800; font-size:22px; min-height:72px; width:100%; background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+  #cues td:last-child { text-align:right; } #cues input { width:110px; }
+  #phoneQr { width:220px; height:220px; border-radius:8px; }
   #fire { touch-action:none; user-select:none; font-weight:700; min-height:64px; width:100%; }
   #fire.on { background:#fff; color:#000; }
 
@@ -130,7 +133,7 @@
     <section>
       <h2>Lights</h2>
       <p class="muted">Choose what makes each light hit. <b>Bass</b>: kick drum and bassline. <b>Mid</b>: vocals and synths. <b>Treble</b>: hats and claps. Pick any mix, or none for a steady glow.</p>
-      <div class="row"><label><input type="checkbox" id="coloured"> Each sound has its own colour</label><label><input type="color" data-colour="bass"> Bass</label><label><input type="color" data-colour="mid"> Mid</label><label><input type="color" data-colour="high"> Treble</label></div>
+      <div class="row"><label><input type="checkbox" id="coloured"> Each sound has its own colour</label><label><input type="checkbox" id="moodColours"> Colours follow the mood</label><label><input type="color" data-colour="bass"> Bass</label><label><input type="color" data-colour="mid"> Mid</label><label><input type="color" data-colour="high"> Treble</label></div>
       <div id="lights"></div>
       <div id="lightsMsg" class="bad" role="alert"></div>
     </section>
@@ -141,6 +144,9 @@
           <button data-mode="auto" class="mode">Auto (music)</button>
           <button data-mode="calm" class="mode">Calm</button>
         </div>
+        <button id="drop" title="Everything big for eight bars. Never touches the laser switch or the strobe.">DROP</button>
+        <div id="dropMsg" class="warn" role="alert"></div>
+        <div class="row" id="moves"><span>Head movement</span><button data-move="">Auto</button><button data-move="sweep">Sweep</button><button data-move="fan">Fan</button><button data-move="circle">Circle</button><button data-move="cross">Cross</button><button data-move="eight">Figure 8</button><button data-move="nod">Nod</button><button data-move="still">Still</button></div>
         <div class="row">
           <label>Laser beam <select id="sweep" title="Swings the beam sideways around your set-up aim point. Keep that aim above head height."><option value="">Still</option><option value="sweep">Sweep</option><option value="fan">Fan</option></select></label>
           <label><input type="checkbox" id="dance"> Laser dance</label>
@@ -177,9 +183,24 @@
         </div>
       </div>
     </section>
+    <section>
+      <h2>Saved shows</h2>
+      <p class="muted">Press Record and use the buttons while a track plays: DROP, head movement, laser patterns, mood colours and Auto or Calm. Next time you play that track, the lights do it again by themselves. The laser switch, strobe and blackout are never saved. Needs VirtualDJ linked and the track scanned.</p>
+      <div class="row"><button id="record">Record</button><label><input type="checkbox" id="showsPlay"> Play saved shows</label><span id="showText" class="muted"></span></div>
+      <table id="cues"><tbody id="cueRows"></tbody></table>
+      <div class="row"><button id="showClear" hidden>Delete this track's show</button></div>
+      <div id="showMsg" class="warn" role="alert"></div>
+    </section>
   </div>
 
   <div class="view" data-view="setup" hidden>
+    <section>
+      <h2>Phone remote</h2>
+      <p class="muted">Puts blackout, DROP, colours and movement on your phone. The phone can switch the laser off, but never on, and it can't strobe. Use your own Wi-Fi or your phone's hotspot, not the venue's. If Windows asks about the firewall, allow private networks.</p>
+      <div class="row"><button id="phoneToggle">Switch on</button><span id="phoneText"></span></div>
+      <div id="phoneOn" hidden><img id="phoneQr" alt="QR code that opens the remote on your phone"><div class="row" id="phoneLinks"></div><p class="muted">Scan it with the phone's camera. If the page doesn't open, try another address.</p></div>
+      <div id="phoneMsg" class="warn" role="alert"></div>
+    </section>
     <section>
       <h2>Venues</h2>
       <div class="row">
@@ -336,7 +357,7 @@ function render(seq) {
   $("coloured").checked = s.coloured;
   document.querySelectorAll("[data-colour]").forEach((c) => {
     if (document.activeElement !== c) c.value = s.band_colours[c.dataset.colour];
-    c.disabled = !s.coloured;
+    c.disabled = !s.coloured || s.mood_colours;
   });
   for (const [bar, band] of [["mBass", "bass"], ["mMid", "mid"], ["mHigh", "high"]]) $(bar).style.background = s.coloured ? s.band_colours[band] : "";
   document.querySelectorAll("[data-pick]").forEach((b) => b.classList.toggle("active", b.dataset.pick === (s.mood || "")));
@@ -347,6 +368,10 @@ function render(seq) {
     const tint = on && s.coloured ? s.band_colours[b.dataset.band] : "";
     b.style.background = b.style.borderColor = tint; b.style.color = tint ? inkOn(tint) : "";
   });
+  document.querySelectorAll("[data-move]").forEach((b) => b.classList.toggle("active", b.dataset.move === (s.move || "")));
+  $("moodColours").checked = s.mood_colours;
+  $("drop").disabled = s.blackout || s.mode === "calm" || !s.audio;
+  renderShows(s.shows); renderPhone(s.phone);
   $("danceNote").hidden = !s.dance || s.patterns.ok.length > 0;
   renderPatterns(s);
   $("sweep").value = s.sweep || "";
@@ -509,6 +534,52 @@ function renderPatterns(s) {
   $("patStart").textContent = on ? "Stop" : "Start"; $("patStart").disabled = !on && !left;
   for (const b of [$("patBad"), $("patSkip"), ...document.querySelectorAll("[data-mood]")]) b.disabled = !on;
   $("patText").textContent = (on ? "Showing " + (s.checking + 1) + ". " : "") + ["chilled", "normal", "big"].map((m) => Object.values(moods).filter((x) => x === m).length + " " + m).join(", ") + ", " + bad.length + " never used, " + left + " left";
+}
+
+// -- saved shows ---------------------------------------------------------------
+const CUE_NAMES = {drop: "DROP", mode: "Show", mood: "Laser patterns", move: "Head movement", mood_colours: "Mood colours"};
+const clock = (t) => Math.floor(t / 60) + ":" + (t % 60).toFixed(1).padStart(4, "0");
+function readClock(text) {  // 1:23.4 or 83.4 -> seconds; NaN when it is neither
+  const m = /^\s*(?:(\d+):)?(\d+(?:\.\d+)?)\s*$/.exec(text);
+  return m ? Number(m[1] || 0) * 60 + Number(m[2]) : NaN;
+}
+let cuesShown = "";
+const showCall = (path, body) => post(path, body).then(() => { $("showMsg").textContent = ""; refresh(); })
+  .catch((e) => { $("showMsg").textContent = e.message; });
+function renderShows(shows) {
+  $("record").textContent = shows.recording ? "Stop recording" : "Record"; $("record").classList.toggle("active", shows.recording);
+  $("record").disabled = !shows.recording && shows.at === null;
+  $("showsPlay").checked = shows.play;
+  $("showText").textContent = shows.at === null ? "Waiting for a linked, scanned track" : shows.title + " " + clock(shows.at) + (shows.cues.length ? "" : ", no show yet");
+  $("showClear").hidden = !shows.cues.length;
+  const now = JSON.stringify([shows.title, shows.cues]);
+  if (now === cuesShown || $("cueRows").contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;
+  cuesShown = now; $("cueRows").textContent = "";
+  shows.cues.forEach((c, index) => {
+    const row = $("cueRows").insertRow(), time = el("input"), gone = el("button", "", "Delete");
+    time.type = "text"; time.value = clock(c.at); time.setAttribute("aria-label", "Time of this cue");
+    time.onchange = () => {
+      const at = readClock(time.value); time.blur(); cuesShown = "";
+      if (Number.isNaN(at)) { $("showMsg").textContent = "Type a time like 1:23.4"; return; }
+      showCall("/api/shows/cue", {title: shows.title, index, at});
+    };
+    gone.onclick = () => showCall("/api/shows/cue", {title: shows.title, index, at: null});
+    const value = c.action === "drop" ? "" : c.value === null ? "auto" : c.value === true ? "on" : c.value === false ? "off" : c.value;
+    row.insertCell().append(time); row.insertCell().textContent = CUE_NAMES[c.action] || c.action; row.insertCell().textContent = value; row.insertCell().append(gone);
+  });
+}
+
+// -- phone remote --------------------------------------------------------------
+let phonePick = 0, phoneShown = "";
+function renderPhone(p) {
+  $("phoneToggle").textContent = p.on ? "Switch off" : "Switch on"; $("phoneToggle").classList.toggle("active", p.on);
+  $("phoneText").textContent = p.on ? "PIN " + p.pin : ""; $("phoneOn").hidden = !p.on;
+  const now = p.on ? p.pin + phonePick + p.links.join() : "";
+  if (now === phoneShown) return;
+  phoneShown = now; $("phoneLinks").textContent = "";
+  if (!p.on) { $("phoneQr").removeAttribute("src"); return; }
+  $("phoneQr").src = "/api/phone/qr?index=" + phonePick + "&v=" + p.pin;
+  p.links.forEach((link, i) => { const b = el("button", i === phonePick ? "active" : "", link); b.onclick = () => { phonePick = i; refresh(); }; $("phoneLinks").append(b); });
 }
 
 async function loadVenueList() {
@@ -784,6 +855,14 @@ document.querySelectorAll("[data-colour]").forEach((c) => {
   c.oninput = () => send(c.value); c.onchange = () => { send(c.value); c.blur(); };
 });
 document.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => post("/api/mood", {mode: b.dataset.pick || null}).then(refresh));
+document.querySelectorAll("[data-move]").forEach((b) => b.onclick = () => post("/api/move", {mode: b.dataset.move || null}).then(refresh));
+$("moodColours").onchange = () => post("/api/mood-colours", {on: $("moodColours").checked}).then(refresh);
+$("drop").onclick = () => post("/api/drop", {}).then(() => { $("dropMsg").textContent = ""; }).catch((e) => { $("dropMsg").textContent = e.message; });
+$("record").onclick = () => showCall("/api/shows/record", {on: !state.shows.recording});
+$("showsPlay").onchange = () => showCall("/api/shows/play", {on: $("showsPlay").checked});
+$("showClear").onclick = () => { if (confirm("Delete the saved show for " + state.shows.title + "?")) showCall("/api/shows/clear", {name: state.shows.title}); };
+$("phoneToggle").onclick = () => { phonePick = 0; $("phoneToggle").disabled = true; post("/api/phone", {on: !state.phone.on})
+  .then(() => { $("phoneMsg").textContent = ""; }).catch((e) => { $("phoneMsg").textContent = e.message; }).then(refresh).finally(() => { $("phoneToggle").disabled = false; }); };
 $("drops").onchange = () => post("/api/drops", {on: $("drops").checked}).then(refresh);
 $("dance").onchange = () => post("/api/dance", {on: $("dance").checked}).then(refresh);
 $("audioDevice").onchange = chooseAudioDevice;

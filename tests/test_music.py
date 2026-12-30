@@ -127,7 +127,7 @@ def test_everything_lands_on_the_analysed_drop(track, tmp_path, speed):
     class Ear:
         def latest(self, now):
             return AudioFeatures(0.5, 0.3, 0.3, 0.5, False)  # the ear hears no beats at all
-    eng = Engine(patch, store, control, OutputStage(patch), Ear(), LookEngine(seed=1), buf)
+    eng = Engine(patch, store, control, OutputStage(patch), Ear(), LookEngine(), buf)
     eng.patterns.mark(9, True), eng.patterns.mark(20, True)
     eng.follower = TrackFollower(None, folder, link=link)
     control.set_laser(True), control.set_dance(True), control.set_drops(True)
@@ -196,7 +196,7 @@ def test_port_in_use_is_reported_not_fatal():
 
 # -- what the lights do with it ------------------------------------------------
 def test_nothing_flashes_faster_than_four_a_second():
-    tracker, look = MusicTracker(), LookEngine(seed=1)
+    tracker, look = MusicTracker(), LookEngine()
     levels = []
     for i in range(90 * 30):
         t = i * DT

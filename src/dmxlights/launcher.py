@@ -6,6 +6,7 @@ import os
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -72,7 +73,7 @@ def keep_running(run_once, clock=time.monotonic, sleep=time.sleep) -> int:
         crashes = [t for t in crashes if now - t < CRASH_WINDOW] + [now]
         if len(crashes) > MAX_CRASHES:
             return code
-        print("\nThe lights app stopped unexpectedly. Starting it again (the laser stays OFF)...\n", flush=True)
+        print("\nThe lights app stopped unexpectedly. Starting it again (the laser and strobe stay OFF)...\n", flush=True)
         sleep(1.0)
 
 
@@ -110,7 +111,11 @@ def main() -> int:
     print("  Keep this window open. Closing it stops the lights.")
     print("  To quit: press Ctrl+C in this window.\n")
     threading.Thread(target=_open_page_when_ready, daemon=True).start()
-    code = keep_running(_run_worker)
+    from .crash_memory import VARIABLE
+
+    with tempfile.TemporaryDirectory(prefix="dmxlights-", ignore_cleanup_errors=True) as folder:
+        os.environ[VARIABLE] = str(Path(folder) / "live.json")
+        code = keep_running(_run_worker)
     if code:
         input("\nThe lights app keeps stopping with an error (above). Press Enter to close.")
     return code

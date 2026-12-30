@@ -34,7 +34,7 @@ def rig(tmp_path):
     patch, control, buf = default_patch(), ControlState(), FrameBuffer()
     store = VenueStore(tmp_path / "v.json")
     store.update(VenueConfig("t", None, {}, SETUP))
-    eng = Engine(patch, store, control, OutputStage(patch), Music(), LookEngine(seed=1), buf)
+    eng = Engine(patch, store, control, OutputStage(patch), Music(), LookEngine(), buf)
     eng.patterns = PatternMarks(tmp_path / "p.json")
     laser = find_laser(patch)
 

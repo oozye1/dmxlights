@@ -11,24 +11,24 @@ def rand_feat(rng):
 
 
 def test_intents_always_in_range():
-    look, rng = LookEngine(seed=1), random.Random(2)
+    look, rng = LookEngine(), random.Random(2)
     for _ in range(2000):
         i = look.step(rand_feat(rng), DT, "auto")["head1"]
         assert all(0.0 <= v <= 1.0 for v in (i.pan, i.tilt, i.dimmer, i.red, i.green, i.blue, i.white, i.strobe))
 
 
 def test_audio_lost_gives_calm():
-    i = LookEngine(seed=1).step(None, DT, "auto")["head1"]
+    i = LookEngine().step(None, DT, "auto")["head1"]
     assert (i.pan, i.tilt, i.dimmer, i.strobe) == (0.5, 0.5, 0.25, 0.0)
 
 
 def test_calm_mode_ignores_audio():
-    i = LookEngine(seed=1).step(AudioFeatures(1, 1, 1, 1, True), DT, "calm")["head1"]
+    i = LookEngine().step(AudioFeatures(1, 1, 1, 1, True), DT, "calm")["head1"]
     assert (i.dimmer, i.strobe) == (0.25, 0.0)
 
 
 def test_movement_speed_limited():
-    look = LookEngine(seed=3)
+    look = LookEngine()
     beat = AudioFeatures(0.9, 0.5, 0.5, 0.8, True)
     quiet = AudioFeatures(0.1, 0.1, 0.1, 0.1, False)
     prev = look.step(quiet, DT, "auto")["head1"]
@@ -40,7 +40,7 @@ def test_movement_speed_limited():
 
 
 def test_return_to_calm_is_also_speed_limited():
-    look = LookEngine(seed=3)
+    look = LookEngine()
     beat = AudioFeatures(0.9, 0.5, 0.5, 0.8, True)
     for _ in range(60):
         look.step(beat, DT, "auto")
@@ -56,7 +56,7 @@ QUIET = AudioFeatures(0.3, 0.3, 0.3, 0.5, False)
 
 
 def play(seconds=60.0, beat_every=15, seed=1):
-    look = LookEngine(seed=seed)
+    look = LookEngine()
     return [look.step(BEAT if k % beat_every == 0 else QUIET, DT, "auto") for k in range(int(seconds / DT))]
 
 
@@ -69,7 +69,7 @@ def lit(i):
 
 
 def test_both_heads_always_in_range():
-    look, rng = LookEngine(seed=4), random.Random(8)
+    look, rng = LookEngine(), random.Random(8)
     for _ in range(3000):
         for i in look.step(rand_feat(rng), DT, "auto").values():
             assert all(0.0 <= v <= 1.0 for v in (i.pan, i.tilt, i.dimmer, *colours(i), i.strobe))
@@ -106,19 +106,19 @@ def test_music_never_strobes_by_itself():
 
 
 def test_effects_keep_changing_without_beats():
-    look = LookEngine(seed=1)
+    look = LookEngine()
     seen = {lit(look.step(QUIET, DT, "auto")["head1"]) for _ in range(int(90 / DT))}
     assert {1, 4} <= seen
 
 
 def test_quiet_music_never_strobes():
-    look = LookEngine(seed=1)
+    look = LookEngine()
     soft = AudioFeatures(0.2, 0.2, 0.2, 0.2, True)
     assert all(look.step(soft, DT, "auto")["head1"].strobe == 0 for _ in range(900))
 
 
 def test_calm_heads_stay_identical_after_a_show():
-    look = LookEngine(seed=1)
+    look = LookEngine()
     for k in range(900):
         look.step(BEAT if k % 15 == 0 else QUIET, DT, "auto")
     for _ in range(200):

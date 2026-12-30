@@ -113,7 +113,7 @@ def test_engine_drives_the_modes(tmp_path):
         def latest(self, now):
             return None
 
-    eng = Engine(patch, store, control, OutputStage(patch), Audio(), LookEngine(seed=1), buf)
+    eng = Engine(patch, store, control, OutputStage(patch), Audio(), LookEngine(), buf)
     control.set_laser(True)
     control.set_builtin("head", "voice")
     control.set_builtin("laser", "auto")

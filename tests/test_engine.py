@@ -27,7 +27,7 @@ def make(tmp_path, window=True, feats=None):
     if window:
         store.update(WINDOW)
     control, buf, audio = ControlState(), FrameBuffer(), FakeAudio(feats)
-    eng = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(seed=1), buf)
+    eng = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(), buf)
     return eng, control, buf, audio
 
 

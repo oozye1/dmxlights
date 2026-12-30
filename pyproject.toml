@@ -10,6 +10,7 @@ dependencies = [
     "pyaudiowpatch",
     "ftd2xx",
     "miniaudio",
+    "segno",
 ]
 
 [project.optional-dependencies]

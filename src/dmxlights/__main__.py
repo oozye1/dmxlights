@@ -43,13 +43,16 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
     from .bands import BandChoice, BandShow
     from .audio import AudioChoice, AudioMonitor, LoopbackSource, list_loopback_devices
     from .control import ControlState
+    from . import crash_memory
     from .engine import Engine
     from .looks import LookEngine
     from .patch import default_patch
     from .patterns import PatternMarks
+    from .phone import PORT as PHONE_PORT, PhoneRemote
     from .preview import preview
     from .sender import FrameBuffer, frame_for_wire, sender_main
     from .simulator import find_laser
+    from .shows import Desk, Shows
     from .stage import OutputStage
     from .venue import VenueStore
     from .web.app import create_app, serve
@@ -65,12 +68,15 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
     engine = Engine(patch, store, control, OutputStage(patch), audio, LookEngine(), buf)
     engine.bands = BandShow(BandChoice(data_dir / "bands.json"))
     engine.patterns = PatternMarks(data_dir / "laser_patterns.json")
+    engine.shows = Shows(data_dir / "shows.json")
 
     stop_proc = multiprocessing.Event()
     sim_log = str(data_dir / "laser_sim.csv") if simulate else None
     sender = multiprocessing.Process(target=sender_main, daemon=True,
                                      args=(buf, patch.channels_used, stop_proc, sim_log))
     stop = threading.Event()
+    if guarded:
+        crash_memory.start(control, stop)  # before the first frame, so a blackout stays black
 
     history = vdj_history or Path.home() / "Documents" / "VirtualDJ" / "History"
     from .nowplaying import HistoryReader, TrackFollower
@@ -81,6 +87,14 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
     follower = TrackFollower(HistoryReader(history) if Path(history).is_dir() else None, Path.cwd() / "analysis", link=link,
                              background=True)
     engine.follower = follower
+    desk = Desk(control, engine.shows, follower.place)
+
+    def for_phone() -> dict:
+        track = follower.state()
+        return {"track": track and track["title"], "section": engine.section, "adapter": buf.connected,
+                "sound": engine.last_features is not None}
+
+    phone = PhoneRemote(desk, engine.bands.choice, for_phone, PHONE_PORT if port == 8765 else port + 1)
 
     def status() -> dict:
         f = engine.last_features
@@ -111,7 +125,7 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
                 "lights": preview(patch, frame_for_wire(buf, time.monotonic(), patch.channels_used))}
 
     app = create_app(control, store, patch, data_dir / "venues", status, audio=choice, monitor=monitor, levels=levels,
-                     patterns=engine.patterns, bands=engine.bands.choice)
+                     patterns=engine.patterns, bands=engine.bands.choice, desk=desk, phone=phone)
     sender.start()
     audio.start()
     thread = threading.Thread(target=engine.run, args=(stop,), name="engine", daemon=True)
@@ -128,9 +142,10 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
     except KeyboardInterrupt:
         pass
     finally:
-        control.engage_blackout()  # laser off first
         stop.set()
+        control.engage_blackout()  # laser off first
         thread.join(timeout=2)
+        phone.stop()
         audio.stop()
         link.stop()
         stop_proc.set()

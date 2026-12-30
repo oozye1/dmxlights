@@ -9,10 +9,12 @@ from .bands import BandChoice, BandShow
 from .control import ControlState
 from .laser_show import LaserShow, check_shape
 from .looks import LookEngine, ParLook
-from .music import MoodFinder, MusicTracker
+from .music import DROP_BEATS, MoodFinder, MusicTracker
+from .palettes import MoodColours
 from .patch import Patch
 from .patterns import PatternMarks
 from .sender import FrameBuffer
+from .shows import Shows
 from .stage import OutputStage
 from .venue import VenueStore
 
@@ -33,12 +35,15 @@ class Engine:
         self._errors = 0
         self._tracker = MusicTracker()  # the one beat and section that every light follows
         self.section: str | None = None
+        self._big_until = 0.0  # beats: the DROP button holds the drop until here
+        self._palettes = MoodColours()
         self._mood = MoodFinder()
         self._mood_by_hand: str | None = None
         self.bands = BandShow(BandChoice())  # how bright each light is
         self._show = LaserShow()
         self._pars = ParLook()
         self.patterns = PatternMarks()  # none passed until told otherwise
+        self.shows = Shows()  # the saved show of each track
         self.follower = None  # optional: which track is playing and where (never allowed to stop the lights)
 
     def tick(self, now: float, dt: float) -> None:
@@ -60,25 +65,36 @@ class Engine:
                 self.follower.update(now, feats)
                 bpm = (self.follower.state() or {}).get("bpm")
                 plan = self.follower.plan()
+                self.shows.step(self.follower.place(), self.control, now)
             except Exception:
                 pass
-        music = self._tracker.step(feats, min(0.25, max(0.0, dt)), bpm, plan)
+        hit = self.control.take_drop() and feats is not None
+        music = self._tracker.step(feats, min(0.25, max(0.0, dt)), bpm, plan, hit)
         if not self.control.drops:
             music = dataclasses.replace(music, section="groove", drop=False, build=0.0)
-        self.section = music.section if feats is not None and self.control.drops else None
+        if hit:
+            self._big_until = music.position + DROP_BEATS
+        elif feats is None:
+            self._big_until = 0.0
+        by_button = music.position < self._big_until
+        if by_button:
+            music = dataclasses.replace(music, section="drop", drop=hit, build=0.0)
+        self.section = music.section if feats is not None and (self.control.drops or by_button) else None
+        mood = self._mood.step(feats, min(0.25, max(0.0, dt)))
+        mood = {"breakdown": "chilled", "build": "normal", "drop": "big"}.get(music.section, mood)
+        palette = self._palettes.step(music, mood)
+        palette = palette if self.control.mood_colours else None
         hits = self.bands.step(feats, min(0.25, max(0.0, dt)))
-        heads = self.look.step(feats, dt, self.control.mode, music)
+        heads = self.look.step(feats, dt, self.control.mode, music, self.control.move)
         pars = self._pars.step(heads, feats, dt, self.control.mode, music)
         if feats is not None and self.control.mode == "auto" and music.section not in ("breakdown", "build"):
             dropping = music.section == "drop"
             if dropping:  # everything hits together, whatever band it follows
                 hits = {name: max(h, heads["head1"].dimmer) for name, h in hits.items()}
-            heads, pars = self.bands.light(heads, hits, not dropping), self.bands.light(pars, hits, not dropping)
+            heads, pars = (self.bands.light(x, hits, not dropping, palette) for x in (heads, pars))
         if now < self._hold_until:  # dark while the heads travel to their pose
             heads = {k: dataclasses.replace(v, dimmer=0.0, strobe=0.0) for k, v in heads.items()}
         checked = self.patterns.ok
-        mood = self._mood.step(feats, min(0.25, max(0.0, dt)))
-        mood = {"breakdown": "chilled", "build": "normal", "drop": "big"}.get(music.section, mood)
         by_hand = self.control.mood
         picked, self._mood_by_hand = by_hand is not None and by_hand != self._mood_by_hand, by_hand
         dance, sweep = self._show.step(feats, dt, self.control.mode, venue.laser,

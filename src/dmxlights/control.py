@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import threading
 
+from .looks import MOVES
 from .patterns import MOODS
 
 MODES = ("auto", "calm")
@@ -17,6 +18,7 @@ STROBE_REST_SECONDS = 5.0  # before the next burst
 STROBE_HZ = 3.5  # flashes a second: event-safety guidance is 4 at most, and frames can land a little early
 _NO_BUILTIN = {"head": None, "laser": None, "laser_programme": 0}
 
+DROP_GAP = 2.0  # seconds between presses of DROP, so it cannot be used as a strobe
 TEST_SECONDS = 3.0  # "Test" on the page: one light blinks white, slowly, for this long
 
 
@@ -31,6 +33,10 @@ class ControlState:
         self._strobe_ready = float("-inf")  # when the next burst may start
         self._mood: str | None = None  # laser patterns picked by hand; None = by the music. Never saved
         self._drops = False  # follow breakdowns, build-ups and drops: off at every start, never saved
+        self._move: str | None = None  # head movement picked by hand; None = by the music. Never saved
+        self._mood_colours = False  # colours by the mood of the music instead of the DJ's own: off at every start
+        self._drop_pressed = False  # the DROP button, until the engine has acted on it
+        self._drop_ready = float("-inf")
         self._dance = False  # laser dance: off at every start, never saved
         self._sweep: str | None = None  # laser aim effect: off at every start, never saved
         self._builtin = dict(_NO_BUILTIN)  # the devices' own modes: off at every start, never saved
@@ -211,6 +217,62 @@ class ControlState:
         with self._lock:
             self._drops = bool(on)
 
+    @property
+    def move(self) -> str | None:
+        with self._lock:
+            return self._move
+
+    def set_move(self, move: str | None) -> None:
+        if move is not None and move not in MOVES:
+            raise ValueError(f"move must be one of {MOVES}")
+        with self._lock:
+            self._move = move
+
+    @property
+    def mood_colours(self) -> bool:
+        with self._lock:
+            return self._mood_colours
+
+    def set_mood_colours(self, on: bool) -> None:
+        with self._lock:
+            self._mood_colours = bool(on)
+
+    def hit_drop(self, now: float) -> bool:
+        """The DROP button: everything big, now. Never touches the laser switch or the strobe."""
+        with self._lock:
+            if self._blackout or self._mode == "calm" or now < self._drop_ready:
+                return False
+            self._drop_pressed, self._drop_ready = True, now + DROP_GAP
+            return True
+
+    def take_drop(self) -> bool:
+        """True once for each press."""
+        with self._lock:
+            pressed, self._drop_pressed = self._drop_pressed and not self._blackout, False
+            return pressed
+
+    # -- crash memory ----------------------------------------------------------
+    def live(self) -> dict:
+        """What a restart after a crash must bring back. The laser and the strobe are left out on purpose."""
+        with self._lock:
+            return {"blackout": self._blackout, "mode": self._mode, "drops": self._drops, "dance": self._dance,
+                    "mood": self._mood, "move": self._move, "mood_colours": self._mood_colours,
+                    "off": sorted(self._off), "no_strobe": sorted(self._no_strobe)}
+
+    def restore(self, live: dict) -> None:
+        for key, setter in (("mode", self.set_mode), ("drops", self.set_drops), ("dance", self.set_dance),
+                            ("mood", self.set_mood), ("move", self.set_move), ("mood_colours", self.set_mood_colours)):
+            try:
+                if key in live:
+                    setter(live[key])
+            except (ValueError, TypeError):
+                pass
+        for key, setter in (("off", self.set_fixture), ("no_strobe", self.set_light_strobe)):
+            for name in live.get(key) or ():
+                setter(str(name), False)
+        if live.get("blackout"):
+            self.engage_blackout()
+
     # -- one light on or off (the laser has its own switch) --------------------
     def set_fixture(self, name: str, on: bool) -> None:
         with self._lock:
@@ -290,6 +352,8 @@ class ControlState:
                 "dance": self._dance,
                 "drops": self._drops,
                 "mood": self._mood,
+                "move": self._move,
+                "mood_colours": self._mood_colours,
                 "sweep": self._sweep,
                 "checking": None if self._check is None else self._check[0],
                 "off": sorted(self._off),

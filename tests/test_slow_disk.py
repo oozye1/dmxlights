@@ -44,7 +44,7 @@ def runs(job, seconds=2.0) -> bool:
 def make_engine(tmp_path):
     patch = default_patch()
     eng = Engine(patch, VenueStore(tmp_path / "v.json"), ControlState(), OutputStage(patch), Silence(),
-                 LookEngine(seed=1), FrameBuffer())
+                 LookEngine(), FrameBuffer())
     eng.bands = BandShow(BandChoice(tmp_path / "b.json"))
     eng.patterns = PatternMarks(tmp_path / "p.json")
     return eng

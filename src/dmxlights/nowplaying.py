@@ -18,6 +18,7 @@ import numpy as np
 
 from . import analysis
 from .music import DUE, Plan
+from .shows import Place
 
 _TAG = re.compile(r"<(\w+)>(.*?)</\1>")
 LOCK_NEAR = 0.72  # match needed within NEAR seconds of where the history clock says we are
@@ -201,7 +202,7 @@ class TrackFollower:
             self._deck = (deck.deck, deck.path)
             name = re.split(r"[\\/]", deck.path)[-1]
             self._played = Played(deck.path, name, 0, 0.0, "", os.path.splitext(name)[0])
-            self._data, self._loading = None, deck.path
+            self._data, self._loading, self._key = None, deck.path, None
         self._load()
         if self._data is None or not self._data.get("duration"):
             self._offset = None
@@ -214,7 +215,10 @@ class TrackFollower:
 
     def _load(self) -> None:
         if self._loading is not None and (found := self._disk.scan(self._loading)) is not None:
-            self._data, self._loading = found[1], None
+            size, self._data = found
+            self._loading = None
+            if self._exact:
+                self._key = analysis.key_for(self._played.name, size)
 
     def _clock_position(self, now: float) -> float:
         return self._epoch() - self._played.start
@@ -284,6 +288,13 @@ class TrackFollower:
                     self._offset = None
 
     # -- reading ---------------------------------------------------------------
+    def place(self) -> Place | None:
+        """The track and the exact place in it: only while VirtualDJ is linked and the track is scanned."""
+        key, offset, played = self._key, self._offset, self._played
+        if not self._exact or key is None or offset is None or played is None:
+            return None
+        return Place(key, played.title, max(0.0, offset + self._now))
+
     def plan(self) -> Plan | None:
         """What the analysis says about now, but only while the live sound agrees on the place in the track."""
         if self._data is None or self._offset is None or self._corr < PLAN_TRUST:
