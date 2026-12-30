@@ -11,7 +11,49 @@ Work down the list. If something fails, write down what you saw and carry on, ex
 - [ ] DMX cables run from one light to the next in a chain, starting at the USB adapter
 - [ ] Smoke machine is filled and away from anything hot, and you know if the room has smoke alarms
 
-## 2. Setting the channels
+## 2. Each light's own modes (no computer needed)
+
+Do this first. It proves each light works by itself. Leave the DMX cables unplugged.
+
+**Heads.** MENU to `Shou`, ENTER, UP/DOWN to pick, ENTER. In Auto and sound modes they swing anywhere, so stand clear.
+
+| Shows | What it does | Head 1 | Head 2 |
+|---|---|---|---|
+| `Red` | Red beam | [ ] | [ ] |
+| `GrEE` | Green beam | [ ] | [ ] |
+| `BluE` | Blue beam | [ ] | [ ] |
+| `Whit` | White beam | [ ] | [ ] |
+| `Auto` | Runs itself (`SPEd` 1 to 9 sets the speed) | [ ] | [ ] |
+| `Sou1` | Sound mode 1 (`SEns` 0 to 100 sets sensitivity) | [ ] | [ ] |
+| `Sou2` | Sound mode 2 | [ ] | [ ] |
+
+- [ ] The remote does the same jobs, but only while `irC` is ON
+- [ ] If a head points the wrong way or sticks: MENU to `rst`, Yes
+
+**Laser.** Safe wall, nobody in front, hand on the mains switch. **It fires by itself in these modes** and the app can't
+stop it. MENU to pick, UP/DOWN to change, ENTER.
+
+| Shows | What it does | Works | Like it? |
+|---|---|---|---|
+| `Au01` to `Au04` | Four automatic shows | [ ] | |
+| `So01` to `So04` | Four sound shows | [ ] | |
+| `SE01` to `SE09` | How sensitive it is to sound | [ ] | |
+| `CL01` | Single colour | [ ] | |
+| `CL02` | Red and green | [ ] | |
+| `CL03` | Listed in the manual as RGY | [ ] | |
+
+**Old par.** We have no manual, so this is detective work. Take a photo of the switches first.
+- [ ] All switches OFF: what does it do? __________
+- [ ] Switch 10 ON by itself, if it has one: what does it do? __________
+- [ ] Switch 9 ON by itself: what does it do? __________
+
+**AIMKAPs.** Go through the menu using the booklet and write down what each one shows.
+- [ ] AIMKAP 1: __________
+- [ ] AIMKAP 2: __________
+
+**Before moving on:** every light goes back to DMX mode in the next step. Any light left in Auto or a sound mode ignores the app.
+
+## 3. Setting the channels
 
 The order of the cables doesn't matter. The address on each light does.
 
@@ -31,14 +73,14 @@ The order of the cables doesn't matter. The address on each light does.
 - [ ] AIMKAP 1: 7-channel DMX mode, address **51**
 - [ ] AIMKAP 2: 7-channel DMX mode, address **61**
 
-## 3. Start the app
+## 4. Start the app
 
 - [ ] Open `DJ Lights NEW.exe` and give it up to a minute
 - [ ] Top of the page says **Adapter connected**
 - [ ] **Laser OFF** shows at the top, and no beam is coming out
 - [ ] Under Tools, the laser's built-in mode is **Off**
 
-## 4. Each light on its own
+## 5. Each light on its own
 
 - [ ] **Test** on Head 1: only Head 1 blinks white
 - [ ] **Test** on Head 2: only Head 2 blinks white
@@ -48,13 +90,13 @@ The order of the cables doesn't matter. The address on each light does.
 
 Wrong light blinks: check its address. Nothing blinks: check its menu, then the cable before it.
 
-## 5. Head limits (Set-up tab)
+## 6. Head limits (Set-up tab)
 
 - [ ] Press Beam on, drag the corners to where the heads may point, then press Test limits
 - [ ] Do it for both heads, press Done, and save the venue
 - [ ] Beams never shine in people's eyes for long, or behind you
 
-## 6. Sound to light
+## 7. Sound to light
 
 - [ ] Play a track with a big kick: all three bars jump
 - [ ] AIMKAPs hit red on the kick
@@ -64,7 +106,7 @@ Wrong light blinks: check its address. Nothing blinks: check its menu, then the 
 - [ ] 30% glow between hits looks right. Too bright or too dark? __________
 - [ ] Old par does its own thing with the music
 
-## 7. Laser (safe wall, nobody in front, hand on its mains switch)
+## 8. Laser (safe wall, nobody in front, hand on its mains switch)
 
 - [ ] Start with the size slider at **small**
 - [ ] Laser switch ON: a shape appears. If not, open the Laser monitor under Tools. Does it say it is on? __________
@@ -78,7 +120,7 @@ Wrong light blinks: check its address. Nothing blinks: check its menu, then the 
 
 If it stays on or runs its own show with the cable out, the mains switch is your only real stop. Keep it within reach at the gig.
 
-## 8. Go through every mode
+## 9. Go through every mode
 
 Play music. Give each one a minute, and write down keep, change or bin.
 
@@ -94,7 +136,7 @@ Play music. Give each one a minute, and write down keep, change or bin.
 | Each sound has its own colour: OFF | Colours change with the beat | |
 | Follow build-ups and drops: ON | Dim, building, then everything on. Needs VirtualDJ linked to be reliable | |
 
-**Laser modes (same rules as step 7: safe wall, nobody in front, hand on the switch)**
+**Laser modes (same rules as step 8: safe wall, nobody in front, hand on the switch)**
 
 | Mode | What you should see | Verdict |
 |---|---|---|
@@ -105,7 +147,19 @@ Play music. Give each one a minute, and write down keep, change or bin.
 | Patterns: **Chilled / Normal / Big** | Changes as you press | |
 | Patterns: **Auto** | Picks by how loud the music is | |
 
-**Built-in modes (Tools tab).** These ignore your limits: heads can point anywhere, and so can the laser. Empty room only.
+**AIMKAP built-in modes (Tools tab, Channel explorer).** Pick AIMKAP 1, put channel 1 (dimmer) up full, then move
+channel 6 (mode) to each value. Channel 7 changes the colour or speed. Press Release sliders when finished.
+
+| Channel 6 at | What you should see | Verdict |
+|---|---|---|
+| 0 | Normal: the app is in charge | |
+| 35 | Fixed colour, channel 7 picks it | |
+| 85 | Colours fading into each other | |
+| 135 | Pulsing | |
+| 185 | Jumping between colours | |
+| 235 | Its own sound mode | |
+
+**Heads and laser built-in modes (Tools tab).** These ignore your limits: heads can point anywhere, and so can the laser. Empty room only.
 
 | Mode | What you should see | Verdict |
 |---|---|---|
@@ -117,19 +171,19 @@ Play music. Give each one a minute, and write down keep, change or bin.
 - [ ] Space bar kills each built-in mode
 - [ ] Both built-in modes set back to **Off** when finished
 
-## 9. Strobe
+## 10. Strobe
 
 - [ ] Nobody in the room is sensitive to flashing lights
 - [ ] Tick Strobe allowed and hold the button: it flashes, and stops by itself after 3 seconds
 - [ ] Untick Strobe allowed when finished
 
-## 10. With smoke
+## 11. With smoke
 
 - [ ] Beams show up well, and the room isn't so thick you can't see
 - [ ] Look at the laser from the side only, never into it
 - [ ] Walk where the crowd will be, with the laser OFF, and check that no beam path crosses head height
 
-## 11. Full run
+## 12. Full run
 
 - [ ] Play a proper set for at least 30 minutes without touching anything
 - [ ] Nothing freezes, flickers or gets stuck
