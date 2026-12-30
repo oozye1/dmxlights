@@ -215,13 +215,15 @@ To crash it on purpose, open PowerShell from the Start menu, paste this and pres
 
 | Do this | What should happen | OK? |
 |---|---|---|
-| (L) Cover the page with VirtualDJ full screen, or minimise it, for 10 minutes | Laser should stay on. It may switch off after about 5 minutes, because browsers slow down hidden pages. If so, keep the page visible | [ ] |
+| Laser ON (this is the one test where it should stay on). Cover the page with VirtualDJ full screen, or minimise it, for 10 minutes | It may switch off after about 5 minutes, because browsers slow down hidden pages. If so, keep the page visible | [ ] |
 | Stop the music for a minute, then start it | Calm look, page says No sound, then lights follow again | [ ] |
 | Close VirtualDJ mid-track, then open it and play | App keeps running, lights pick the music up again | [ ] |
-| (L) Put the PC to sleep for a minute, then wake it | Lights come back and the laser is off. Write down what they did while it slept: __________ | [ ] |
+| **Laser switch OFF first.** Put the PC to sleep for a minute, then wake it | Lights come back. Write down what they did while it slept: __________ | [ ] |
 | **Laser switch OFF first.** Pull the DMX cable out of the adapter, wait 10 seconds, put it back | Lights carry on. Page won't warn you, because it only sees the USB end | [ ] |
 | Pull the cable between two lights in the middle of the chain | Lights before the gap work, lights after it don't | [ ] |
 | Open the app a second time while it's running | Just opens the page, no second copy | [ ] |
+
+- [ ] Turn off sleep in Windows' power settings, so it can't happen at a gig
 
 **After any crash or restart these go back to normal, so set them again:** laser, blackout, Auto/Calm, Follow build-ups
 and drops, laser dance, laser pattern choice, Strobe allowed, and any light you switched off.
