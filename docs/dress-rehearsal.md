@@ -75,7 +75,7 @@ The order of the cables doesn't matter. The address on each light does.
 
 ## 4. Start the app
 
-- [ ] Open `DJ Lights V2.exe` and give it up to a minute. If it plays up, close it and use `DJ Lights REHEARSAL.exe`, the simpler version
+- [ ] Open `DJ Lights REHEARSAL.exe` and give it up to a minute. It does not have the DROP, head movement, saved show or phone buttons yet, so skip those rows
 - [ ] Top of the page says **Adapter connected**
 - [ ] **Laser OFF** shows at the top, and no beam is coming out
 - [ ] Under Tools, the laser's built-in mode is **Off**
