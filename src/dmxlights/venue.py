@@ -137,12 +137,11 @@ class VenueStore:
 
     def __init__(self, path: Path):
         self._path = Path(path)
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # writers only: the light engine reads without it, so a slow disk cannot stop the lights
         self._cfg, self.warning = load_venue_or_default(self._path)
 
     def get(self) -> VenueConfig:
-        with self._lock:
-            return self._cfg
+        return self._cfg
 
     def update(self, cfg: VenueConfig) -> None:
         validate(cfg)

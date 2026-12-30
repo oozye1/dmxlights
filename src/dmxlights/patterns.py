@@ -20,8 +20,8 @@ def slot_of(value: int) -> int:
 class PatternMarks:
     def __init__(self, path: Path | None = None):
         self._path = Path(path) if path else None
-        self._lock = threading.Lock()
-        self._marks = self._load()  # pattern: its mood if passed, False if rejected
+        self._lock = threading.Lock()  # writers only: the light engine reads without it, so a slow disk cannot stop the lights
+        self._marks = self._load()  # pattern: its mood if passed, False if rejected. Replaced whole, never changed in place
 
     def _load(self) -> dict[int, str | bool]:
         if self._path is None:
@@ -61,8 +61,7 @@ class PatternMarks:
         self._marks = marks
 
     def moods(self) -> dict[int, str]:
-        with self._lock:
-            return {s: m for s, m in self._marks.items() if m}
+        return {s: m for s, m in self._marks.items() if m}
 
     def suited(self, mood: str) -> frozenset[int]:
         """The passed patterns for this mood; without any, the normal ones; without those, all that passed."""
@@ -74,10 +73,8 @@ class PatternMarks:
 
     @property
     def ok(self) -> frozenset[int]:
-        with self._lock:
-            return frozenset(s for s, ok in self._marks.items() if ok)
+        return frozenset(s for s, ok in self._marks.items() if ok)
 
     @property
     def bad(self) -> frozenset[int]:
-        with self._lock:
-            return frozenset(s for s, ok in self._marks.items() if not ok)
+        return frozenset(s for s, ok in self._marks.items() if not ok)

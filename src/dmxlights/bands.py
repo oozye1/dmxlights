@@ -77,7 +77,7 @@ class BandChoice:
 
     def __init__(self, path: Path | None = None):
         self._path = Path(path) if path else None
-        self._lock = threading.Lock()
+        self._lock = threading.Lock()  # writers only: the light engine reads without it, so a slow disk cannot stop the lights
         self._chosen = dict(DEFAULTS)
         self._colours = dict(COLOURS)
         self._coloured = True  # hits in the band's colour; off = colours change with the beat
@@ -95,12 +95,10 @@ class BandChoice:
 
     @property
     def coloured(self) -> bool:
-        with self._lock:
-            return self._coloured
+        return self._coloured
 
     def colours(self) -> dict[str, str]:
-        with self._lock:
-            return dict(self._colours)
+        return dict(self._colours)
 
     def set_coloured(self, on: bool) -> None:
         with self._lock:
@@ -116,8 +114,7 @@ class BandChoice:
             self._save()
 
     def get(self) -> dict[str, tuple[str, ...]]:
-        with self._lock:
-            return dict(self._chosen)
+        return dict(self._chosen)
 
     def set(self, light: str, bands) -> None:
         if light not in DEFAULTS:

@@ -8,6 +8,7 @@ from __future__ import annotations
 import bisect
 import os
 import re
+import threading
 import time
 from collections import deque
 from dataclasses import dataclass
@@ -28,6 +29,7 @@ SEARCH_LOCKED = 15  # seconds either side of the current position once locked
 PLAN_TRUST = 0.7  # match needed before the lights act on the saved events
 BAND_KEYS = ("bass", "mid", "high", "energy")
 EVAL_EVERY = 2.0
+HISTORY_EVERY = 0.5  # seconds between looks at VirtualDJ's history
 
 
 @dataclass(frozen=True)
@@ -83,9 +85,72 @@ def _corr(a: np.ndarray, b: np.ndarray) -> float:
     return float((a * b).sum() / d) if d > 1e-9 else 0.0
 
 
+class Disk:
+    """Everything the follower reads from files, done on the spot."""
+
+    def __init__(self, reader: HistoryReader | None, folder: Path):
+        self._reader, self._folder = reader, Path(folder)
+
+    def history(self) -> list[Played]:
+        return self._reader.latest() if self._reader else []
+
+    def scan(self, track: Played | str) -> tuple | None:
+        """(file size, saved analysis or None) of a track from the history, or of a file VirtualDJ names.
+        None: not read yet, ask again."""
+        if isinstance(track, Played):
+            return track.size, analysis.load_by_key(self._folder, track.key)
+        try:
+            size = os.path.getsize(track)
+        except OSError:
+            size = 0
+        return size, analysis.load_by_key(self._folder, analysis.key_for(re.split(r"[\\/]", track)[-1], size))
+
+
+class BackgroundDisk(Disk):
+    """The same on its own thread. A drive can stall for seconds, and the light engine must never wait for it."""
+
+    def __init__(self, reader: HistoryReader | None, folder: Path):
+        super().__init__(reader, folder)
+        self._history: list[Played] = []
+        self._want = self._got = None  # the track asked for; (track, what was found)
+        self._wake = threading.Event()
+        threading.Thread(target=self._run, name="follower-disk", daemon=True).start()
+
+    def history(self) -> list[Played]:
+        return self._history
+
+    def scan(self, track: Played | str) -> tuple | None:
+        got = self._got
+        if got is not None and got[0] == track:
+            return got[1]
+        if self._want != track:
+            self._want = track
+            self._wake.set()
+        return None
+
+    def _run(self) -> None:
+        while True:
+            self._wake.wait(HISTORY_EVERY)
+            self._wake.clear()
+            try:
+                want = self._want
+                if want is not None and (self._got is None or self._got[0] != want):
+                    try:
+                        found = super().scan(want)
+                    except Exception:
+                        found = (0, None)  # damaged file: play on without the scan
+                    self._got = (want, found)
+                self._history = super().history()
+            except Exception:
+                pass  # try again next time round
+
+
 class TrackFollower:
-    def __init__(self, reader: HistoryReader | None, analysis_dir: Path, epoch_clock=time.time, link=None):
-        self._reader, self._dir, self._epoch = reader, Path(analysis_dir), epoch_clock
+    def __init__(self, reader: HistoryReader | None, analysis_dir: Path, epoch_clock=time.time, link=None,
+                 background: bool = False):
+        self._disk = (BackgroundDisk if background else Disk)(reader, analysis_dir)
+        self._epoch = epoch_clock
+        self._loading: Played | str | None = None  # the track whose scan has not arrived yet
         self._link = link  # VirtualDjLink: when it is connected nothing has to be guessed
         self._deck = None  # (deck, path) VirtualDJ says is playing
         self._speed = 1.0
@@ -108,14 +173,16 @@ class TrackFollower:
             return self._from_link(now)
         if self._exact:  # the link has gone: start afresh by ear
             self._exact, self._deck, self._key, self._played, self._data, self._offset = False, None, None, None, None, None
-        history = self._reader.latest() if self._reader else []
+            self._loading = None
+        history = self._disk.history()
         played = history[-1] if history else None
         key = played.key if played else None
         if key != self._key or (played and played.start != self._played.start if self._played else False):
             self._key, self._played = key, played
-            self._data = analysis.load_by_key(self._dir, key) if key else None
+            self._data, self._loading = None, played
             self._offset, self._corr, self._pending, self._live = None, 0.0, None, deque()
             self._last_eval = -1e9
+        self._load()
         if features is not None:
             db = tuple(20 * np.log10(max(float(getattr(features, k)) / features.gain, 1e-4)) for k in BAND_KEYS)
             self._live.append((now, db))
@@ -128,18 +195,14 @@ class TrackFollower:
     def _from_link(self, now: float) -> None:
         deck = self._link.state.playing(now)
         if deck is None:  # VirtualDJ is silent: whatever is heard comes from somewhere else
-            self._deck = self._played = self._data = self._offset = self._key = None
+            self._deck = self._played = self._data = self._offset = self._key = self._loading = None
             return
         if self._deck != (deck.deck, deck.path):
             self._deck = (deck.deck, deck.path)
             name = re.split(r"[\\/]", deck.path)[-1]
-            try:
-                size = os.path.getsize(deck.path)
-            except OSError:
-                size = 0
-            self._played = Played(deck.path, name, size, 0.0, "", os.path.splitext(name)[0])
-            self._key = self._played.key
-            self._data = analysis.load_by_key(self._dir, self._key)
+            self._played = Played(deck.path, name, 0, 0.0, "", os.path.splitext(name)[0])
+            self._data, self._loading = None, deck.path
+        self._load()
         if self._data is None or not self._data.get("duration"):
             self._offset = None
             return
@@ -148,6 +211,10 @@ class TrackFollower:
         self._speed = speed if 0.8 <= speed <= 1.25 else 1.0  # VirtualDJ may count a track at half or double time
         at = deck.fraction * self._data["duration"] + (now - deck.at) * self._speed
         self._offset, self._corr = at - now, 1.0
+
+    def _load(self) -> None:
+        if self._loading is not None and (found := self._disk.scan(self._loading)) is not None:
+            self._data, self._loading = found[1], None
 
     def _clock_position(self, now: float) -> float:
         return self._epoch() - self._played.start

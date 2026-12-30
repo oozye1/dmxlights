@@ -78,7 +78,8 @@ def _run(audio_device: str | None, port: int, vdj_history: str | None = None,
 
     link = VirtualDjLink(LINK_PORT if not simulate else 0)  # a simulation must not take the real one's place
     link.start()
-    follower = TrackFollower(HistoryReader(history) if Path(history).is_dir() else None, Path.cwd() / "analysis", link=link)
+    follower = TrackFollower(HistoryReader(history) if Path(history).is_dir() else None, Path.cwd() / "analysis", link=link,
+                             background=True)
     engine.follower = follower
 
     def status() -> dict:
