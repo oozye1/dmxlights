@@ -75,7 +75,7 @@ The order of the cables doesn't matter. The address on each light does.
 
 ## 4. Start the app
 
-- [ ] Open `DJ Lights NEW.exe` and give it up to a minute
+- [ ] Open `DJ Lights REHEARSAL.exe` and give it up to a minute
 - [ ] Top of the page says **Adapter connected**
 - [ ] **Laser OFF** shows at the top, and no beam is coming out
 - [ ] Under Tools, the laser's built-in mode is **Off**
